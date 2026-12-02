@@ -9,7 +9,8 @@ PRODUCT = {"sign_in_start", "sign_in_status", "whoami", "sign_out", "workspace_c
            "workspace_status", "workspace_update", "version_create", "version_continue", "version_save", "version_send",
            "version_to_test", "version_propose", "specialist_settings", "dependency_check", "dependency_audit", "app_preview",
            "app_preview_stop", "app_tests", "project_request", "project_request_done",
-           "project_request_withdraw"}
+           "project_request_withdraw", "workspace_files", "workspace_read", "workspace_write", "workspace_edit",
+           "workspace_delete", "workspace_move"}
 DIAGNOSTICS = {"diag_environment", "diag_reach", "diag_hook_log"}
 
 # A fresh process per case: the diagnostic tools are registered when the server module is imported.
@@ -29,4 +30,5 @@ def test_product_tools_only_by_default():
 
 def test_diagnostics_add_their_tools():
     assert _tools("1") == PRODUCT | DIAGNOSTICS
+
 

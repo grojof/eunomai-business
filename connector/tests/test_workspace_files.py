@@ -1,0 +1,284 @@
+"""The connector's workspace file tools: the only way a task in the cloud changes a workspace on the person's computer,
+so they hold what the guard holds, on the computer, without a hook."""
+
+import json
+import os
+import sys
+import uuid
+from pathlib import Path
+
+import pytest
+
+from eunomai_business import gitops, server
+from eunomai_business import workspace_io as files
+
+
+@pytest.fixture
+def ws(workspaces) -> Path:
+    """A workspace the connector registered, without a git server: what the tools check is the register."""
+    folder = workspaces / "ventas"
+    (folder / ".git").mkdir(parents=True)
+    (folder / ".git" / "config").write_text("[core]\n", encoding="utf-8")
+    gitops._remember(folder, origin="https://git.example.test/me/ventas.git", main_branch="main")
+    return folder
+
+
+def link(target: Path, place: Path) -> None:
+    """A link to a folder: a symbolic link, or on Windows without the right to make one, a junction."""
+    try:
+        place.symlink_to(target, target_is_directory=True)
+    except OSError:
+        if sys.platform != "win32":
+            raise
+        import _winapi
+        _winapi.CreateJunction(str(target), str(place))
+
+
+def test_files_are_written_listed_read_and_saved_as_text(ws):
+    answer = files.write("ventas", [{"path": "app/main.py", "content": "print('hola')\n"},
+                                    {"path": "templates\\index.html", "content": "<p>ñ</p>\n"}])
+    assert answer["written"] == [{"path": "app/main.py", "status": "created", "bytes": 14},
+                                 {"path": "templates/index.html", "status": "created", "bytes": 10}]
+    assert (ws / "app" / "main.py").read_bytes() == b"print('hola')\n"
+    again = files.write("ventas", [{"path": "app/main.py", "content": "print('hola')\n"}])
+    assert again["written"][0]["status"] == "unchanged"
+    listed = files.files("ventas")
+    assert [item["path"] for item in listed["files"]] == ["app/main.py", "templates/index.html"]
+    read = files.read("ventas", ["app/main.py", "nada.txt"])["files"]
+    assert read == [{"path": "app/main.py", "content": "print('hola')\n", "line_endings": "lf"},
+                    {"path": "nada.txt", "missing": True}]
+    assert not [path for path in ws.rglob("*connector-tmp")]
+
+
+def test_the_server_offers_them_and_turns_a_refusal_into_an_error_for_claude(ws):
+    assert server.workspace_write("ventas", [{"path": "a.py", "content": "x = 1\n"}])["written"][0]["status"] == "created"
+    assert server.workspace_edit("ventas", "a.py", "x = 1", "x = 2")["replaced"] == 1
+    assert server.workspace_move("ventas", "a.py", "b.py")["moved"] == {"from": "a.py", "to": "b.py"}
+    assert server.workspace_read("ventas", ["b.py"])["files"][0]["content"] == "x = 2\n"
+    assert server.workspace_files("ventas")["files"] == [{"path": "b.py", "bytes": 6}]
+    assert server.workspace_delete("ventas", ["b.py"])["deleted"] == ["b.py"]
+    refused = server.workspace_write("ventas", [{"path": "AGENTS.md", "content": "x"}])
+    assert set(refused) == {"error"} and "kept by IT" in refused["error"]
+
+
+@pytest.mark.parametrize("path", [
+    "../fuera.txt", "app/../../fuera.txt", "/etc/passwd", "\\Windows\\win.ini", "C:/Users/p/fuera.txt",
+    "C:fuera.txt", "c:\\fuera.txt", "\\\\server\\share\\x.txt", "//server/share/x.txt", "~/x.txt", "", "   ",
+    "a\nb.txt", "a\x00b", "con.txt", "app/NUL", "a.txt:secreto", "a.txt.", "a.txt ", "x" * 401, 5, None, ".",
+])
+def test_a_path_that_is_not_plainly_inside_the_workspace_is_refused(ws, path):
+    with pytest.raises((ValueError, PermissionError)):
+        files.write("ventas", [{"path": path, "content": "x"}])
+    with pytest.raises((ValueError, PermissionError)):
+        files.read("ventas", [path])
+    assert sorted(p.name for p in ws.iterdir()) == [".git"]
+
+
+@pytest.mark.parametrize("path, why", [
+    ("AGENTS.md", "kept by IT"), ("docs/CLAUDE.md", "kept by IT"), ("Agents.MD", "kept by IT"),
+    (".git/config", "only IT"), (".GIT/hooks/post-commit", "only IT"), (".github/workflows/ci.yml", "only IT"),
+    (".GitHub/workflows/ci.yml", "only IT"), (".claude/settings.json", "only IT"), (".mcp.json", "only IT"),
+    (".eunomai/project.toml", "only IT"), (".gitlab-ci.yml", "only IT"), ("AGENTS~1.MD", "only IT"),
+    ("GIT~1/config", "only IT"), ("run.bat", "double click"), ("tools/setup.PS1", "double click"),
+    ("app.exe", "double click"), ("acceso.lnk", "double click"),
+])
+def test_what_the_guard_protects_is_refused_here_too(ws, path, why):
+    for call in (lambda: files.write("ventas", [{"path": path, "content": "x"}]),
+                 lambda: files.edit("ventas", path, "a", "b"),
+                 lambda: files.move("ventas", "nuevo.txt", path)):
+        (ws / "nuevo.txt").write_text("x", encoding="utf-8")
+        with pytest.raises(PermissionError) as refused:
+            call()
+        assert why in str(refused.value)
+    assert not (ws / path).exists() or path.lower().startswith((".git", "git~1"))  # GIT~1 is .git
+
+
+def test_the_projects_context_is_neither_removed_nor_moved_away_but_an_executable_can_be_cleaned_up(ws):
+    (ws / "AGENTS.md").write_text("# IT\n", encoding="utf-8")
+    (ws / "run.bat").write_text("echo x\n", encoding="utf-8")
+    for call in (lambda: files.delete("ventas", ["AGENTS.md"]), lambda: files.move("ventas", "AGENTS.md", "x.md")):
+        with pytest.raises(PermissionError):
+            call()
+    assert files.delete("ventas", ["run.bat"])["deleted"] == ["run.bat"]
+    assert (ws / "AGENTS.md").read_text(encoding="utf-8") == "# IT\n"
+    assert files.read("ventas", ["AGENTS.md"])["files"][0]["content"] == "# IT\n"  # reading it is fine
+
+
+def test_the_organizations_edit_rules_are_refused_here_too(ws, tmp_path, monkeypatch):
+    policy = tmp_path / "policy.json"
+    policy.write_text(json.dumps({"deny": [{"rule": "Edit(/data/raw/**)", "reason": "raw data is imported"},
+                                           {"rule": "Bash(npm *)", "reason": "no Node"}]}), encoding="utf-8")
+    monkeypatch.setenv("EUNOMAI_POLICY", str(policy))
+    with pytest.raises(PermissionError, match="raw data is imported"):
+        files.write("ventas", [{"path": "data/raw/a.csv", "content": "a,b\n"}])
+    assert files.write("ventas", [{"path": "data/clean/a.csv", "content": "a,b\n"}])["written"]
+    with pytest.raises(PermissionError, match="raw data is imported"):
+        files.move("ventas", "data/clean/a.csv", "data/raw/a.csv")
+    policy.write_text("not json", encoding="utf-8")
+    with pytest.raises(ValueError):  # unreadable rules refuse, never let through
+        files.write("ventas", [{"path": "b.txt", "content": "x"}])
+    monkeypatch.setenv("EUNOMAI_POLICY", "${CLAUDE_PLUGIN_ROOT}/policy.json")  # not expanded: the plugin's own
+    assert files.write("ventas", [{"path": "b.txt", "content": "x"}])["written"]
+
+
+def test_a_link_or_junction_is_never_followed(ws, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("s", encoding="utf-8")
+    link(outside, ws / "out")
+    link(ws / ".git", ws / "docs")  # inside, to where only the connector writes
+    for path in ("out/secret.txt", "out/new.txt", "docs/config", "OUT/new.txt"):
+        with pytest.raises(PermissionError, match="link"):
+            files.write("ventas", [{"path": path, "content": "x"}])
+        with pytest.raises(PermissionError, match="link"):
+            files.read("ventas", [path])
+    with pytest.raises(PermissionError, match="link"):
+        files.delete("ventas", ["out/secret.txt"])
+    with pytest.raises(PermissionError, match="link"):
+        files.files("ventas", "out")
+    assert files.files("ventas")["links"] == ["docs", "out"]
+    assert sorted(p.name for p in outside.iterdir()) == ["secret.txt"]
+    assert (outside / "secret.txt").read_text(encoding="utf-8") == "s"
+
+
+def test_a_workspace_replaced_by_a_link_is_no_longer_the_registered_one(workspaces, tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / ".git").mkdir(parents=True)
+    gitops._remember(workspaces / "real", origin="https://git.example.test/me/real.git")
+    workspaces.mkdir(exist_ok=True)
+    link(elsewhere, workspaces / "real")
+    with pytest.raises(FileNotFoundError):
+        files.write("real", [{"path": "a.txt", "content": "x"}])
+
+
+def test_a_file_with_a_second_name_elsewhere_is_not_changed(ws, tmp_path):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep", encoding="utf-8")
+    try:
+        os.link(outside, ws / "hard.txt")
+    except OSError:
+        pytest.skip("hard links are not available here")
+    for call in (lambda: files.write("ventas", [{"path": "hard.txt", "content": "x"}]),
+                 lambda: files.edit("ventas", "hard.txt", "keep", "x")):
+        with pytest.raises(PermissionError, match="hard link"):
+            call()
+    assert outside.read_text(encoding="utf-8") == "keep"
+
+
+@pytest.mark.parametrize("workspace", ["otra", "nadie", "../ventas", "ventas/app", "con", ""])
+def test_only_a_workspace_the_connector_registered(ws, workspace):
+    (ws.parent / "otra" / ".git").mkdir(parents=True)  # a folder with a repository nobody cloned
+    with pytest.raises((FileNotFoundError, ValueError)):
+        files.write(workspace, [{"path": "a.txt", "content": "x"}])
+    with pytest.raises((FileNotFoundError, ValueError)):
+        files.files(workspace)
+    assert not (ws.parent / "otra" / "a.txt").exists()
+
+
+def test_limits_are_checked_before_anything_is_written(ws, monkeypatch):
+    with pytest.raises(ValueError, match="at most"):
+        files.write("ventas", [{"path": "a.txt", "content": "x"}, {"path": "b.txt", "content": "x" * (files.FILE_BYTES + 1)}])
+    many = [{"path": f"f{n}.txt", "content": "x" * (files.FILE_BYTES - 1)} for n in range(5)]
+    with pytest.raises(ValueError, match="in one call"):
+        files.write("ventas", many)
+    with pytest.raises(ValueError, match="at most 50"):
+        files.write("ventas", [{"path": f"f{n}.txt", "content": ""} for n in range(51)])
+    with pytest.raises(ValueError, match="twice"):
+        files.write("ventas", [{"path": "a.txt", "content": "x"}, {"path": "A.txt", "content": "y"}])
+    for wrong in ([], "a.txt", [{"path": "a.txt"}], [{"path": "a.txt", "content": 5}],
+                  [{"path": "a.txt", "content": "x", "mode": "755"}], [{"path": "a.txt", "content": "a\x00b"}],
+                  [{"path": "a.txt", "content": "\ud800"}]):
+        with pytest.raises(ValueError):
+            files.write("ventas", wrong)
+    assert sorted(p.name for p in ws.iterdir()) == [".git"]
+
+
+def test_an_edit_replaces_text_that_appears_once_or_everywhere_when_asked(ws):
+    files.write("ventas", [{"path": "a.py", "content": "x = 1\ny = 1\n"}])
+    with pytest.raises(ValueError, match="2 times"):
+        files.edit("ventas", "a.py", "= 1", "= 2")
+    with pytest.raises(ValueError, match="is not in"):
+        files.edit("ventas", "a.py", "z = 1", "z = 2")
+    for old, new in (("", "x"), ("x", "x")):
+        with pytest.raises(ValueError):
+            files.edit("ventas", "a.py", old, new)
+    with pytest.raises(FileNotFoundError):
+        files.edit("ventas", "b.py", "a", "b")
+    assert files.edit("ventas", "a.py", "x = 1", "x = 3")["replaced"] == 1
+    assert files.edit("ventas", "a.py", "= 1", "= 2", True)["replaced"] == 1
+    assert (ws / "a.py").read_text(encoding="utf-8") == "x = 3\ny = 2\n"
+
+
+def test_a_file_keeps_its_line_endings_and_byte_order_mark(ws):
+    (ws / "win.txt").write_bytes(b"\xef\xbb\xbfuno\r\ndos\r\n")
+    (ws / "mixed.txt").write_bytes(b"uno\r\ndos\n")
+    read = {item["path"]: item for item in files.read("ventas", ["win.txt", "mixed.txt"])["files"]}
+    assert read["win.txt"] == {"path": "win.txt", "content": "uno\ndos\n", "line_endings": "crlf",
+                               "byte_order_mark": True}
+    assert read["mixed.txt"]["content"] == "uno\r\ndos\n" and read["mixed.txt"]["line_endings"] == "mixed"
+    files.edit("ventas", "win.txt", "uno\ndos", "uno\ntres\ncuatro")
+    assert (ws / "win.txt").read_bytes() == b"\xef\xbb\xbfuno\r\ntres\r\ncuatro\r\n"
+    files.write("ventas", [{"path": "win.txt", "content": "cinco\nseis\n"}])
+    assert (ws / "win.txt").read_bytes() == b"\xef\xbb\xbfcinco\r\nseis\r\n"
+    (ws / "unix.txt").write_bytes(b"a\nb\n")
+    files.write("ventas", [{"path": "unix.txt", "content": "c\r\nd\r\n"}])
+    assert (ws / "unix.txt").read_bytes() == b"c\nd\n"
+
+
+def test_only_text_is_read_or_changed(ws):
+    (ws / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\xff")
+    (ws / "big.csv").write_bytes(b"a,b\n" * (files.READ_BYTES // 4 + 1))
+    read = {item["path"]: item for item in files.read("ventas", ["logo.png", "big.csv"])["files"]}
+    assert "not UTF-8 text" in read["logo.png"]["not_read"] and "content" not in read["logo.png"]
+    assert "larger than" in read["big.csv"]["not_read"]
+    with pytest.raises(ValueError, match="text"):
+        files.write("ventas", [{"path": "logo.png", "content": "x"}])
+    assert (ws / "logo.png").read_bytes().startswith(b"\x89PNG")
+    assert files.move("ventas", "logo.png", "static/logo.png")["moved"]["to"] == "static/logo.png"
+
+
+def test_a_call_reads_up_to_its_limit_and_names_the_rest(ws):
+    size = files.READ_BYTES - 10
+    for n in range(3):
+        (ws / f"f{n}.txt").write_text("x" * size, encoding="utf-8")
+    read = files.read("ventas", ["f0.txt", "f1.txt", "f2.txt"])["files"]
+    assert ["content" in item for item in read] == [True, True, False] and "another" in read[2]["not_read"]
+
+
+def test_a_move_never_replaces_a_file(ws):
+    files.write("ventas", [{"path": "a.txt", "content": "a"}, {"path": "b.txt", "content": "b"}])
+    with pytest.raises(FileExistsError):
+        files.move("ventas", "a.txt", "b.txt")
+    with pytest.raises(FileNotFoundError):
+        files.move("ventas", "nada.txt", "c.txt")
+    files.move("ventas", "a.txt", "sub/A.txt")
+    assert (ws / "sub" / "A.txt").read_text(encoding="utf-8") == "a" and (ws / "b.txt").read_text() == "b"
+
+
+def test_a_listing_skips_the_repository_dependencies_and_caches(ws):
+    for path in ("app/main.py", "node_modules/x/index.js", ".venv/lib/x.py", "app/__pycache__/m.pyc", "dist/a.js"):
+        (ws / path).parent.mkdir(parents=True, exist_ok=True)
+        (ws / path).write_text("x", encoding="utf-8")
+    listed = files.files("ventas")
+    assert [item["path"] for item in listed["files"]] == ["app/main.py"]
+    assert listed["skipped"] == [".git", ".venv", "app/__pycache__", "dist", "node_modules"]
+    assert [item["path"] for item in files.files("ventas", "dist")["files"]] == ["dist/a.js"]
+    for folder in (".git", ".GIT", "../", "/tmp"):
+        with pytest.raises((PermissionError, ValueError)):
+            files.files("ventas", folder)
+    with pytest.raises(FileNotFoundError):
+        files.files("ventas", "nada")
+
+
+def test_what_the_tools_wrote_is_saved_as_a_version(signed_in, workspaces):
+    """End to end: a clone, files written by the tools, a save point, as a task in the cloud would do it."""
+    name = f"files-{uuid.uuid4().hex[:8]}"
+    signed_in.initialize(name)
+    signed_in.server_commit(name, "main", {"AGENTS.md": b"# Project\n", "app.py": b"print(1)\r\n"})
+    gitops.clone(f"{signed_in.url}/me/{name}.git")
+    gitops.branch(name, "draft/files--tester")
+    files.edit(name, "app.py", "print(1)", "print(2)")
+    files.write(name, [{"path": "templates/index.html", "content": "<p>hola</p>\n"}])
+    saved = gitops.save(name, "Files through the connector")
+    assert saved["saved"] and sorted(saved["files"]) == ["app.py", "templates/index.html"]
+    assert (gitops.folder(name) / "app.py").read_bytes() == b"print(2)\r\n"

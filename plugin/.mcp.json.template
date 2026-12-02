@@ -13,7 +13,8 @@
         "EUNOMAI_DIAGNOSTICS": "{{DIAGNOSTICS}}",
         "EUNOMAI_SUPPORT_EMAIL": "{{SUPPORT_EMAIL}}",
         "EUNOMAI_SPECIALIST": "{{SPECIALIST}}",
-        "EUNOMAI_BUILD": "{{BUILD}}"
+        "EUNOMAI_BUILD": "{{BUILD}}",
+        "EUNOMAI_POLICY": "${CLAUDE_PLUGIN_ROOT}/policy.json"
       }
     }
   }
