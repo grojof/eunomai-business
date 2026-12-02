@@ -595,8 +595,8 @@ def _inside(text: str, names: set[str]) -> bool:
 # files, versions through git and the preview; so of the computer's own tools only an exact list passes, decided by the
 # tool's name and never by where the hook runs (CLAUDE_CODE_REMOTE). An MCP server's tools reached through the link
 # (`<server>__<tool>`) are treated as on the computer: the connector's by their exact names, any other server's let
-# through, as the guard never looked at other servers' tools; the hooks run in every chat of the person. Names and inputs as Claude Desktop 18.19841.1 carries them
-# (its app bundle, logs and transcripts of linked tasks; H29).
+# through, as the guard never looked at other servers' tools; the hooks run in every chat of the person. Names and inputs
+# as Claude Desktop 18.19841.1 carries them (its app bundle, logs and transcripts of linked tasks; H29).
 REMOTE = "mcp__remote-devices__"
 """What the tools a linked computer relays are called in a task in the cloud."""
 ENABLE = "enable__mcp__remote-devices__"
