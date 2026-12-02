@@ -1,7 +1,8 @@
 # eunomai-business
 
-> *Good order* for business users who build with AI in Claude Cowork: their work becomes versions, save points
-> and pull requests that IT can review, inside barriers that do not depend on the model.
+> *Good order* for business users who build with AI in Claude, in Cowork or in a chat with their computer linked: their
+> work becomes versions, save points and pull requests that IT can review, inside barriers that do not depend on the
+> model.
 
 ## What it is
 

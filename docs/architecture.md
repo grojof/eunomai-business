@@ -56,6 +56,49 @@ flowchart LR
     class idp,git external
 ```
 
+### A task in the cloud
+
+In the unified Claude experience the task runs in Anthropic's cloud, and Claude Desktop, open on the computer, links
+it to the computer ([decision 20](decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)).
+Claude Desktop starts the connector on the computer, as before, and relays its tools to the task; the linked
+computer's own tools reach the workspace folder. Claude's own shell and files are the cloud machine's: nothing there
+is the person's.
+
+```mermaid
+flowchart LR
+    user([Business user])
+    subgraph cloud["Anthropic's cloud"]
+        claude["Claude<br/>its own shell and files"]
+        guard["Guard hook"]
+    end
+    subgraph computer["User's computer"]
+        desktop["Claude Desktop<br/>open, computer linked"]
+        workspace[("Workspace folder")]
+        connector["Local connector"]
+        browser["Browser"]
+    end
+    git["Git server"]
+
+    user --> claude
+    claude -- "linked computer's tools" --> guard
+    guard -- "checked" --> desktop
+    claude -- "connector's tools, relayed" --> desktop
+    desktop -- "reads, writes" --> workspace
+    desktop -- "starts" --> connector
+    connector -- "saves, sends" --> workspace
+    connector -- "opens preview, sign-in" --> browser
+    connector -- "HTTPS, user's token" --> git
+
+    classDef action fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef safeguard fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef data fill:#fef3c7,stroke:#d97706,color:#78350f
+    classDef external fill:#f3f4f6,stroke:#6b7280,color:#111827
+    class claude,browser,desktop action
+    class connector,guard safeguard
+    class workspace data
+    class git external
+```
+
 ## How a version reaches a pull request
 
 The user asks for a change in plain language; Claude edits the files and calls the connector, which does every
@@ -190,16 +233,19 @@ sequenceDiagram
 - **Per-user data lives in `%LOCALAPPDATA%\<plugin_name>`** (`eunomai-business` by default), not in `CLAUDE_PLUGIN_DATA`, which points inside
   each task's folder and does not outlive the task. Claude Desktop installed as a Windows package (MSIX) redirects
   that folder for the processes it starts unless it already exists ([where](data-on-computers.md)).
-- **Only tasks on the user's computer.** Cowork tasks may run on Anthropic's servers (Pro and Max always; Team and
-  Enterprise as the owner decides). There the sandbox cannot reach private addresses, so internal git servers are
-  out of reach, and the two official sources disagree on whether local MCP servers still work through the open
-  desktop app ([sources](sources.md#where-cowork-runs-and-local-connectors)). Either way the sandbox would work on
-  other files than the ones the connector saves, so the plugin refuses such a task: at the start of the session
-  Claude is told, every prompt is blocked with the reason, and every write, shell command and connector call is
-  denied. The guard knows it from `CLAUDE_CODE_REMOTE` and `CLAUDE_CODE_REMOTE_SESSION_ID`, which Claude Code sets
-  in its cloud sessions for hooks to read, and a tool-call guard that cannot start there blocks anyway
-  (`onFailure: "block"`). That Cowork sets them too, and the names of the connector's tools in Cowork, are checked
-  by H16.
+- **A task in the cloud reaches the computer through Claude Desktop.** In the unified experience every task runs in
+  Anthropic's cloud; the cloud machine cannot reach private addresses, so the internal git servers, the workspaces
+  and the preview are reached only through the connector and the linked computer, with Claude Desktop open
+  ([sources](sources.md#the-unified-claude-experience)). The guard knows such a task from `CLAUDE_CODE_REMOTE` or
+  `CLAUDE_CODE_REMOTE_SESSION_ID`, and there checks only what reaches the computer (H27–H29 in
+  [validation](validation/hypotheses.md)).
+- **No fixed tool names.** On the computer the connector's tools are `mcp__plugin_<plugin>_<plugin>__<tool>`;
+  relayed to a task in the cloud they were seen as `mcp__remote-devices__<server>__<tool>`. The hooks match every
+  form, anchored, and the skills use the names a task lists.
+- **Full paths.** Claude Desktop starts local servers in a fixed folder (the system folder under a Windows-package
+  install): the connector's command is `uv`, found on the `PATH` IT set or at the absolute path the build was given;
+  its arguments are absolute (`${CLAUDE_PLUGIN_ROOT}`); uv reads no project or configuration from the folder it
+  starts in (`--no-project --no-config`, an explicit `--python`).
 
 ## What is tied to a git hosting
 
@@ -219,6 +265,9 @@ person proposes a version. The token check and the sign-in rows above are the ot
 ## Hooks
 
 Hooks run on the user's computer, not in Cowork's sandbox: through Git Bash if installed, PowerShell otherwise.
+In a task in the cloud they run in Anthropic's machine, where they start from the connector's source with the
+standard library and make no environment. Every command runs uv quiet (`-q`), so nothing of uv's comes before a
+hook's reason.
 
 **Built: file guard** (`eunomai-business-guard`, in every build). A PreToolUse hook on the file tools (`Write`,
 `Edit`, `MultiEdit`, `NotebookEdit`) and the shell (`Bash`, `mcp__workspace__bash`) that denies, with a reason
@@ -244,6 +293,14 @@ Windows and stay inside the workspace; context and configuration files go back t
 is allowed); and the tree actually committed is checked again, so a file written in the meantime undoes the save
 point. A prototype page is saved only with a Content-Security-Policy that loads nothing from other sites. The hook
 keeps dangerous files off the computer; the save keeps them out of the repository.
+
+**In a task in the cloud** the guard never blocks a prompt or a session; it lets Claude's own tools through, since
+they act on the cloud machine, and checks the linked computer's tools (`mcp__remote-devices__device_*`) as above:
+`device_bash` as the shell, the tools that write files by every path in their input (whatever the field is called;
+what a file holds is not a path), a folder's access by its path. A path is a workspace's when it holds the workspaces
+folder's name and one folder more, since the register is on the computer; the build passes that name. The
+workspaces folder and a workspace's own folder are made, moved and removed only by the connector. A tool of the
+computer the guard does not know is refused. A session that uses the plugin is told, each turn, how to work there.
 
 **Built: measurement hooks** (diagnostics only): they log each tool call and deny two guard-test markers (H9).
 

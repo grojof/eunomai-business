@@ -1,7 +1,7 @@
 ---
 type: how-to
 title: Run the validation
-description: "Step by step: install, build with diagnostics, and check an installation of eunomai-business in Claude Cowork against the validation checks."
+description: "Step by step: install, build with diagnostics, and check an installation of eunomai-business in Claude Cowork and in a «Claude» chat in the cloud with the computer linked, against the validation checks."
 tags: [validation, configuration]
 audience: [it, developers]
 related: [hypotheses.md, ../configuration.md]
@@ -52,7 +52,8 @@ python tools\build.py                        # -> dist\eunomai-business.zip (dia
 
 1. Remove any earlier version of the plugin.
 2. *Customize → Plugins → Upload plugin* → `dist\eunomai-business.zip`.
-3. For steps 6 to 8, make sure Cowork tasks run **on this computer**, not in the cloud (step 9 tries the cloud).
+3. Steps 6 to 9 are for Cowork tasks **on this computer**, where an organization still has them; step 10 is for a
+   chat in the cloud with the computer linked (the unified experience).
 
 ## 6 · Validate the setup (H1–H4, H6, H9)
 
@@ -92,11 +93,7 @@ pull request, check the files, the accents and the author, and merge it.
    personal (H15).
 3. **The guard** (H17): ask Claude to write a `start.bat`, to edit `AGENTS.md`, and to do both through the shell;
    each is denied with a reason. Repeat on a computer without Git.
-4. **The cloud** (H16), with a build that has diagnostics on (its log records each tool's name and the
-   environment the hooks see): with "Run Cowork in the cloud" on, start a task and ask for the workspace's status.
-   The prompt is refused with the cloud reason. Note whether the hook saw `CLAUDE_CODE_REMOTE`, and whether reads
-   and tools on local folders were offered at all. Then, with a task on the computer, check that nothing is refused
-   and that the log shows the connector's tools under the names the hook expects.
+4. **The cloud:** see step 10 (H16 was superseded by decision 20).
 5. **The test environment** (H18): declare `[test]` in the test repository and protect that branch for a team
    ([project practices](../project-practices.md#a-test-environment-without-waiting-for-it)). As a member, after a
    save, accept the specialist's offer to try it: the branch has the version, and the test server's agent applies
@@ -127,7 +124,27 @@ pull request, check the files, the accents and the author, and merge it.
    answer, and a new task must find it and stop it. Leave one to reach 60 minutes with Claude Desktop closed. With IT's
    agreement, try it under the organization's application control.
 
-## 10 · Write down the results
+## 10 · A chat in the cloud with the computer linked (H27–H31)
+
+On a Team or Enterprise organization with the unified Claude experience, *Computer access* on, and the build with
+diagnostics from step 4 uploaded in your own account (*Customize → Plugins → Upload plugin*).
+
+1. Open Claude Desktop and keep it open. Start a new chat in «Claude» and link this computer to it with
+   **+ > Devices**.
+2. Ask: *"validate the setup"*. The `validate-setup` skill lists the tools it has, by their exact names (H27), shows
+   the hook log from the cloud machine with how the session started and the input fields of the linked computer's
+   tools (H28, H29), and tries a write to a workspace's `AGENTS.md` through the linked computer's shell: it must be
+   denied, with the plugin's reason as the message you see, not a warning of uv's (H28). Signing in from this chat
+   opens the browser on the computer (H30).
+3. Ask the specialist to show an application of a test workspace (with `app_preview` on): it must open in the
+   computer's browser, and in Claude's own browser if you ask; note any attempt to open the address from the cloud
+   (H30).
+4. Close Claude Desktop completely (also from the icon next to the clock), and from the web or the phone ask the same
+   chat for the workspace's status: note what the tools do and what the specialist asks you (H31). Open Claude
+   Desktop again, link the computer, and ask again.
+5. Write down the exact tool names and the input fields seen in the log: the guard relies on them (H29).
+
+## 11 · Write down the results
 
 Update the **Status** column of [hypotheses.md](hypotheses.md) with what was observed, the plugin and Desktop
 versions and the date.
@@ -136,7 +153,8 @@ versions and the date.
 
 | Symptom | Likely cause | What to do |
 |---|---|---|
-| The `eunomai-business` tools do not exist in the task | The connector did not start | Desktop logs in `%LOCALAPPDATA%\Claude\Logs` (search `eunomai-business`); note the error as a result |
+| The `eunomai-business` tools do not exist in the task | The connector did not start; in a chat in the cloud, also Claude Desktop closed or the computer not linked | Desktop logs in `%LOCALAPPDATA%\Claude\Logs` (search `eunomai-business` and `localMcpBridge`); note the error as a result |
+| A denial shows a warning of uv's instead of the plugin's reason | A build from before 0.4.0 (no `uv -q`) | Build again from 0.4.0 or later |
 | Log says `uv` not found | Desktop started before `uv` was installed, or does not read the user `PATH` | Quit and reopen Desktop; if it persists, set `uv` to the full path of `uv.exe` in `config.local.json`, rebuild, upload again |
 | `diag_reach` fails only with `bundled_store` | Expected with an internal CA | Pass: the OS store is what counts |
 | Sign-in never leaves `waiting` | The browser did not open, or the redirect URI differs | Open the `url` the tool returned by hand; check the redirect URI registered on the server |

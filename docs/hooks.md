@@ -20,10 +20,15 @@ to Anthropic's own `permissions.deny` with little change if that ever reaches ev
 
 | Hook | When | What it does | If it cannot run |
 |---|---|---|---|
-| Guard, `SessionStart` | A task starts | In the cloud, tells Claude the task is refused | Nothing happens |
-| Guard, `UserPromptSubmit` | Each message | In the cloud, blocks it with the reason. In a session that uses this plugin (its specialist or its tools appear in the session), tells Claude in that turn that a notice of its tools being unavailable is the connector starting again, and that searching for them by name waits for them ([sources](sources.md#platform-issues-to-watch)) | Nothing happens |
-| Guard, `PreToolUse` | Each write, shell command and connector call | Refuses the cloud; then [git in a workspace](#git-from-the-sandbox-shell) and the [file guard](barriers.md#between-claudes-sandbox-and-the-computer); then the organization's rules | The call is blocked (`onFailure: "block"`) |
-| A project plugin's hook, `PreToolUse` | Each write and shell command | The project's rules, in its own workspaces only | The call is blocked |
+| Guard, `SessionStart` | A task starts | Nothing; it never blocks a session | Nothing happens |
+| Guard, `UserPromptSubmit` | Each message | Never blocks it. Only in a session that uses this plugin (its specialist or its tools appear in the session, by any of their names): on the computer, tells Claude in that turn that a notice of its tools being unavailable is the connector starting again, and that searching for them by name waits for them ([sources](sources.md#platform-issues-to-watch)); in a task in the cloud, that the connector is on the person's computer, that Claude's own shell and files are the cloud machine's, and how the person links the computer when the tools are missing | Nothing happens |
+| Guard, `PreToolUse` | Each write, shell command and connector call; in a task in the cloud, each call of the linked computer's tools | On the computer: [git in a workspace](#git-from-the-sandbox-shell) and the [file guard](barriers.md#between-claudes-sandbox-and-the-computer), then the organization's rules. In the cloud: Claude's own tools and the connector's pass, since they act on Anthropic's machine or through the connector; the linked computer's tools get the same checks, and one the guard does not know is refused ([architecture](architecture.md#hooks)) | The call is blocked (`onFailure: "block"`) |
+| A project plugin's hook, `PreToolUse` | Each write and shell command | The project's rules, in its own workspaces only; in a task in the cloud nothing, since only the computer knows where those are | The call is blocked |
+
+The guard's matcher, anchored: the file tools and the shells, `^mcp__(remote-devices__)?(plugin_<plugin>_)?<plugin>__`
+(the connector's tools on the computer and as a linked computer relays them), and `^mcp__remote-devices__device_`
+(the linked computer's own tools). Every hook command runs uv quiet (`-q`): Claude Desktop shows what is on a hook's
+standard error when it stops something, and a warning of uv's there hid the guard's reason in a task in the cloud.
 
 ## Git from the sandbox shell
 
@@ -123,7 +128,7 @@ to the workspace; `//`, `~`, `..`, `\` and `!` are refused, and a trailing `/` m
 
 | Control | Reaches | Use it for |
 |---|---|---|
-| Admin console: eunomai-business **Required**, Cowork in the cloud **off**, network egress, connector approval | Every Cowork task | The plugin cannot be turned off; the network is the real boundary |
+| Admin console: eunomai-business **Required**, *Computer access* **on** (the unified experience), network egress, connector approval | Every task | The plugin cannot be turned off; tasks in the cloud can reach the computer; the network is the real boundary |
 | Managed settings on the computers (MDM or `managed-settings.json`): `permissions.deny`, sandbox | Claude Code and Cowork tasks on that computer, except with `requireCoworkFullVmSandbox`, where neither the device policy nor the file is inside the VM ([managed settings](https://code.claude.com/docs/en/managed-settings)) | A second layer for the same rules where IT manages the computers |
 | Server-managed settings from the console | Claude Code only: Cowork does not read them | Not for Cowork |
 
@@ -152,4 +157,6 @@ it.
 - **No scripts of IT's own, no prompt or agent hooks.** Each script brings its interpreter, paths and shell
   differences between Windows and the cloud; prompt and agent hooks are not deterministic. If a need does not fit a
   rule, it is a change to the guard, reviewed and tested like any other.
-- **Cowork on the user's computer only**: a task in the cloud is refused before any rule.
+- **In a task in the cloud**, the rules reach the linked computer's tools, read as the guard knows them today from
+  logs and community reports (H29), not Claude's own tools, which act on Anthropic's machine. A project plugin's
+  rules do not reach the linked computer's tools.

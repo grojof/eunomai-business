@@ -66,7 +66,9 @@ Grouped by the control themes of an information-security management system (such
 ## The organization's responsibility
 
 - The legal basis for using Claude, and informing users about it.
-- The agreement with Anthropic, and Cowork's settings (for example, whether tasks may run in the cloud).
+- The agreement with Anthropic, and Claude's settings (for example, *Computer access*, which lets tasks in the
+  cloud reach the person's computer: with the unified experience every task runs in Anthropic's cloud, and the
+  conversation and what Claude reads through the linked computer pass through it).
 - An impact assessment, where required.
 - Retention and backups of repositories; protection of the main branch on the git server.
 - Revoking access when someone leaves (identity provider, git server).

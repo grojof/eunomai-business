@@ -18,7 +18,7 @@ How to work in this repository, for people and AI assistants alike. What the pro
 
 | Direction | Where it is decided |
 |---|---|
-| Only Cowork tasks on the user's computer; a task in the cloud is refused | Decision 1, [barriers](docs/barriers.md) |
+| The connector runs on the person's computer; a task in the cloud reaches it through Claude Desktop with the computer linked, and the guard checks what reaches the computer, not Anthropic's machine | Decisions 1, 20, [barriers](docs/barriers.md) |
 | A local connector; git without Git; configuration fixed at build time; no secrets in a build | Decisions 1, 3, 4 |
 | Business users never install or run anything; IT provides the runtime (uv) | Decisions 6, 7, 9 |
 | The one thing that runs on a person's computer is a preview through the connector, off by default, with two keys; its risk is stated, not hidden | Decision 7, [barriers](docs/barriers.md#the-preview-on-the-persons-computer) |
@@ -36,20 +36,26 @@ How to work in this repository, for people and AI assistants alike. What the pro
    [managed settings](https://code.claude.com/docs/en/managed-settings),
    [Cowork architecture](https://support.claude.com/en/articles/14479288),
    [plugin platform support](https://claude.com/docs/plugins/platform-support),
-   [MCP tunnels](https://claude.com/docs/connectors/mcp-tunnels/overview).
+   [MCP tunnels](https://claude.com/docs/connectors/mcp-tunnels/overview),
+   [the unified Claude experience](https://support.claude.com/en/articles/18342806),
+   [Cowork's changelog](https://claude.com/docs/cowork/changelog).
 2. Record the fact in [sources](docs/sources.md) with the link, a short quote and the date checked. A community
    source is labelled as such and never decides alone.
-3. If it is about Cowork and only shown for Claude Code, add or update a check in
+3. If it is about Cowork or the unified experience and only shown for Claude Code, add or update a check in
    [validation](docs/validation/hypotheses.md) and say so in the docs until it passes.
 
-## When Claude Code or Cowork changes (review on every update of the plugin)
+## When Claude Code, Cowork or Claude Desktop changes (review on every update of the plugin)
 
 | Check | Why |
 |---|---|
 | Hook fields, events and matcher semantics still as the guard uses them (`onFailure`, anchored matchers, `UserPromptSubmit`, `SessionStart`) | The guard's protection depends on them |
 | Permission-rule syntax unchanged; if Anthropic's examples change, update `connector/tests/test_rules.py` first | `rules.py` must read a rule as Claude Code does |
 | Whether managed or server-managed settings, permission rules or policy mods now reach Cowork, and whether a plugin may carry settings | A built-in control would replace part of the guard: prefer it and record a decision |
-| Whether cloud tasks set `CLAUDE_CODE_REMOTE`, run local MCP servers or reach internal networks (MCP tunnels) | Decision 1 and H16 |
+| Whether tasks in the cloud still set `CLAUDE_CODE_REMOTE`, and whether a variable now says a computer is linked | The guard tells the cloud by it (decision 20, H28) |
+| The linked computer's tools: their names (`mcp__remote-devices__device_*`) and the fields they take; whether one that writes was added | The guard maps them onto its checks and refuses one it does not know (H29) |
+| Whether plugins' local servers are relayed to a linked task on Team, under which names, and what happens with Claude Desktop closed | The connector is the only way to the workspaces (H27, H31) |
+| Whether plugin platform support documents linked computers, and whether hooks still run in every chat of the unified experience | The guard lets Claude's own tools through so as not to stop unrelated chats |
+| Whether tasks reach internal networks some other way (MCP tunnels) | Decision 1's rejection of a remote connector |
 | The `Checked` dates in [sources](docs/sources.md) | A stale fact is treated as unverified |
 
 ## Every change

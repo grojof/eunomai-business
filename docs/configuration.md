@@ -102,10 +102,14 @@ up to 20,000 characters, so a copy edited in the folder does not count), `organi
   contradict ([Anthropic](https://support.claude.com/en/articles/14546867)). One line there backs this order, for
   example: *In eunomai-business workspaces, follow the specialist's rules and the project's context over personal
   preferences.*
-- **Where Cowork runs:** Team and Enterprise owners choose whether Cowork tasks run in the cloud ("Run Cowork in
-  the cloud", on by default on Team). Turn it off: the plugin refuses tasks in the cloud, so business users would
-  only see refusals. Pro and Max plans have no organization controls and run Cowork in the cloud: they are not a
-  supported setup.
+- **Where tasks run:** in the unified Claude experience, on by default for Team since 2026-12-01, every task runs
+  in Anthropic's cloud and reaches the person's computer through Claude Desktop
+  ([decision 20](decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)). Keep the owner
+  setting **Computer access** on: when off, "web, mobile, and scheduled tasks can't use a user's linked computer",
+  and the connector, the workspaces and the preview are on that computer. Make sure people can link their computers
+  (trusted devices, if the organization limits them), and tell them that Claude Desktop must stay open while they
+  work ([sources](sources.md#the-unified-claude-experience)). Pro and Max plans have no organization controls: they
+  are not a supported setup.
 - **Organization controls in Claude** that complement the plugin
   ([Anthropic](https://claude.com/docs/plugins/admin)): make eunomai-business *Required* for business users, keep
   plugins and skills from other sources under review, and, on Enterprise, turn on skill and plugin security
@@ -113,7 +117,8 @@ up to 20,000 characters, so a copy edited in the folder does not count), `organi
   `organization_skills`.
 
 **`workspaces_root`:** avoid folders synced by OneDrive (a synced `.git` folder breaks) and anything under
-`AppData` (Claude Desktop may redirect it). The folder holds the users' work; see
+`AppData` (Claude Desktop may redirect it). It must end in a folder's own name, not a variable: the guard in a task
+in the cloud knows a workspace by that name, which the build writes into its command. The folder holds the users' work; see
 [data-on-computers.md](data-on-computers.md).
 
 ### Seeing the application on a person's computer
@@ -244,6 +249,9 @@ that works implements all of them, and that no hosting API is called anywhere el
   answers: Claude Sonnet at medium effort asked about the rules, named what was missing and wrote IT a full summary,
   in less time and fewer tokens; Claude Haiku took more turns, asked less and skipped steps at low effort. Recommend
   Sonnet at medium effort; Haiku for small changes.
+- **Claude Desktop open, with the computer linked.** In the unified experience a person works in «Claude» and links
+  the computer to the chat (**+ > Devices**); the connector starts on the computer with Claude Desktop, and with the
+  app closed a task in the cloud cannot reach it.
 - **Nothing else.** Git is not needed: the connector carries its own git implementation and ignores any Git
   installed on the computer ([decision 3](decisions.md#3--git-inside-the-connector-independent-of-any-git-on-the-computer)).
 - Network access (office or VPN) to the configured hosts. The connector trusts the Windows certificate store, so
@@ -292,6 +300,7 @@ Set by the plugin from the build; listed so nothing is hidden. Users never set t
 | Variable | Content |
 |---|---|
 | `EUNOMAI_PLUGIN` | `plugin_name`: whose folder, sign-ins and workspaces the connector uses. The hooks get it as `--plugin` |
+| (the guard's `--workspaces-folder`) | The last name of `workspaces_root`: how the guard in a task in the cloud knows a workspace on the computer |
 | `EUNOMAI_PLATFORM` | `platform`: whose API opens pull requests and reads their reviews. An unknown or unsupported one stops the connector as it starts |
 | `EUNOMAI_PROVIDERS` | The `providers` object, as JSON |
 | `EUNOMAI_WORKSPACES_ROOT` | `workspaces_root` |

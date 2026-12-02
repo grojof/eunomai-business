@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.4.0 (2026-12-02)
+
+Tasks in the cloud reach the person's computer through Claude Desktop
+([decision 20](docs/decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)). The unified
+Claude experience, on by default for Team since 2026-12-01, runs every task in Anthropic's cloud; up to 0.3.0 the
+guard refused any such task, so from now on it would have refused every one. On a Team computer, Claude Desktop
+started the connector and relayed its tools to a task in the cloud, and the guard's refusal was hidden behind a
+warning of uv's.
+
+**Publish this version before people move to «Claude».** Owners keep *Computer access* on; people keep Claude Desktop
+open and link the computer to the chat with **+ > Devices**.
+
+- **The guard no longer refuses the cloud.** It never blocks a prompt or a session. In a task in the cloud, Claude's
+  own tools (Write, Edit, Bash, the sandbox shell) act on Anthropic's machine and pass without the rules being read;
+  the linked computer's tools (`mcp__remote-devices__device_*`) are checked as the computer's shell and file tools:
+  the file guard, git and `.git` in a workspace, the organization's rules, and the workspaces folder itself, which only
+  the connector makes, moves or removes. A tool of the computer it does not know is refused. Their names and fields
+  come from logs and community reports, to be confirmed (H29).
+- **Where the workspaces are, in the cloud:** the build passes the workspaces folder's name to the guard
+  (`--workspaces-folder`); `workspaces_root` must now end in a folder's own name, not a variable.
+- **A session that uses the plugin** is told, each turn in the cloud, that the connector is on the computer, that
+  Claude's own shell and files are the cloud machine's, and how to link the computer when the tools are missing.
+- **Matchers** add the linked computer's tools and the connector's tools as the link relays them, anchored.
+- **Every reason visible:** `uv -q` in every hook and connector command and in `start.py`. In the cloud the hooks run
+  from the connector's source with the standard library, without installing its packages in each chat's machine.
+- **The specialist** uses the connector's tools by the names a task lists, asks the person to open Claude Desktop and
+  link the computer when they are missing, never takes the cloud machine for the workspace, and opens the preview on
+  the computer, never from the cloud.
+- **Project-plugin template:** its hook decides nothing in the cloud, where only eunomai-business's guard knows the
+  workspaces; `uv -q` in its commands.
+- **Diagnostics:** the hook log and its SessionStart line say how a session in the cloud started and where the log is;
+  `diag_environment` reports the program that started the connector and whether it started in the system folder.
+  `validate-setup` and `validate-git` cover a chat in the cloud.
+- **Validation:** H16 superseded; H27–H31 added, with step 10 of the guide.
+
 ## 0.3.0 (2026-11-19)
 
 A project may be static: pages exported as files and served behind the sign-in proxy with no application process,

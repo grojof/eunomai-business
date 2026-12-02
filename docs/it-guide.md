@@ -29,7 +29,7 @@ flowchart LR
 | Who | Needs |
 |---|---|
 | IT | git, [uv](https://docs.astral.sh/uv/) and the connector's Python through it (`uv python install`, in `connector/`); Edge or Chrome to run a template's browser tests; a clone of this repository and of [eunomai-business-app-base](https://github.com/grojof/eunomai-business-app-base) |
-| People who use it | Claude Desktop with Cowork, on a Team or Enterprise plan, with Cowork on the person's computer (not in the cloud); uv, deployed by IT; nothing else: no git, no Python. See [what users need](configuration.md#what-users-need-on-their-computer) and [installing uv in an organization](configuration.md#installing-uv-in-an-organization) |
+| People who use it | Claude Desktop on a Team or Enterprise plan, open while they work, with the computer linked to their chats in «Claude» (the unified experience, where tasks run in the cloud; the owner keeps *Computer access* on), or Cowork on the computer where it still exists; uv, deployed by IT; nothing else: no git, no Python. See [what users need](configuration.md#what-users-need-on-their-computer) and [installing uv in an organization](configuration.md#installing-uv-in-an-organization) |
 
 ## 2. The git server
 
