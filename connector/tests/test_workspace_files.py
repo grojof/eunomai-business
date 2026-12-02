@@ -413,8 +413,8 @@ def test_search_finds_lines_by_file_and_number(ws):
     assert [(r["path"], r["line"]) for r in found["results"]] == [("app/list.html", 2), ("app/main.py", 2)]
     assert found["files_not_searched"] == 1 and not found["more"]
     assert [r["path"] for r in files.search("ventas", "Ventas", case_sensitive=True)["results"]] == ["app/main.py"]
-    assert files.search("ventas", r"<h1>.*</h1>", regex=True)["results"][0] == {
-        "path": "app/list.html", "line": 1, "text": "<h1>{{ title }}</h1>"}
+    assert files.search("ventas", "{{ title }}")["results"][0] == {
+        "path": "app/list.html", "line": 1, "column": 5, "text": "<h1>{{ title }}</h1>"}
     assert [r["path"] for r in files.search("ventas", "ventas", folder="app")["results"]] == [
         "app/list.html", "app/main.py"]
 
@@ -441,7 +441,116 @@ def test_search_stops_at_its_limit_and_refuses_what_is_not_a_search(ws):
     for wrong in ("", "a\nb", "x" * (files.SEARCH_PATTERN + 1)):
         with pytest.raises(ValueError):
             files.search("ventas", wrong)
-    with pytest.raises(ValueError, match="regular expression"):
-        files.search("ventas", "(", regex=True)
+    assert files.search("ventas", "(")["results"] == []  # a literal, never a pattern
+    with pytest.raises(TypeError):
+        files.search("ventas", "x", regex=True)
     with pytest.raises(FileNotFoundError):
         files.search("otro", "x")
+
+
+def test_a_search_is_literal_and_never_a_regular_expression(ws):
+    """Review finding: with regex=True, `(a+)+$` on 27 characters took 16 seconds, and the connector, which answers
+    one call at a time, stood still meanwhile. The search is literal: such a text is only text."""
+    import time
+    (ws / "a.txt").write_text("a" * 30 + "!\n(a+)+$ literal\n", encoding="utf-8")
+    began = time.monotonic()
+    found = files.search("ventas", "(a+)+$")
+    assert time.monotonic() - began < 2
+    assert [(r["line"], r["column"]) for r in found["results"]] == [(2, 1)]
+    assert server.workspace_search("ventas", "(a+)+$")["results"][0]["line"] == 2
+    import inspect
+    assert "regex" not in inspect.signature(server.workspace_search).parameters
+
+
+@pytest.mark.parametrize("limit, value, why", [("SEARCH_FILES", 3, "3 files"), ("SEARCH_BYTES", 10, "MB read"),
+                                               ("SEARCH_SECONDS", -1.0, "seconds")])
+def test_a_search_stops_within_its_budget_and_says_why(ws, monkeypatch, limit, value, why):
+    for n in range(6):
+        (ws / f"f{n}.txt").write_text("aguja\n" * 3, encoding="utf-8")
+    monkeypatch.setattr(files, limit, value)
+    found = files.search("ventas", "aguja")
+    assert found["more"] and why in found["stopped"] and len(found["results"]) < 18
+
+
+def test_a_search_shows_where_in_the_line_it_found_the_text(ws):
+    """Review finding: a result showed the start of the line, not where the text was."""
+    (ws / "icons.json").write_text("{" + '"x": 1, ' * 5000 + '"aguja": 2}\n', encoding="utf-8")
+    result = files.search("ventas", "aguja")["results"][0]
+    assert result["column"] == 1 + len("{" + '"x": 1, ' * 5000) + 1
+    assert "aguja" in result["text"] and len(result["text"]) <= files.SEARCH_LINE
+
+
+@pytest.mark.parametrize("separator", ["\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029", "\r"])
+def test_lines_are_counted_at_newlines_only_as_editors_and_git_do(ws, separator):
+    """Review finding: Python's splitlines also split at form feeds, Unicode separators and a lone carriage return,
+    so line numbers did not match editors, git or tracebacks."""
+    (ws / "a.py").write_text(f"uno{separator}dos\ntres\naguja\n", encoding="utf-8", newline="")
+    assert files.search("ventas", "aguja")["results"][0]["line"] == 3
+    part = files.read("ventas", ["a.py"], from_line=3)["files"][0]
+    assert part["content"] == "aguja\n" and part["total_lines"] == 3
+
+
+def test_a_large_file_is_read_a_line_at_a_time(ws):
+    """Review finding: a 20 MB file of short lines took 680 MB to read two of its lines."""
+    import tracemalloc
+    (ws / "big.txt").write_bytes(b"x\n" * (5 * 1024 * 1024))
+    tracemalloc.start()
+    part = files.read("ventas", ["big.txt"], from_line=10, lines=2)["files"][0]
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert part["content"] == "x\nx\n" and part["next_line"] == 12 and part["total_lines"] == 5 * 1024 * 1024
+    assert peak < 8 * 1024 * 1024, peak
+
+
+def test_a_path_once_per_call_and_nothing_read_once_the_call_is_spent(ws, monkeypatch):
+    """Review finding: 50 copies of a path were each read whole, and files past the call's budget were still read."""
+    (ws / "a.txt").write_text("a\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="once"):
+        files.read("ventas", ["a.txt", "A.txt"])
+    for n in range(3):
+        (ws / f"f{n}.txt").write_text("x" * 100 + "\n", encoding="utf-8")
+    monkeypatch.setattr(files, "READ_CALL_BYTES", 150)
+    opened = []
+    real_open = open
+
+    def counting(path, *args, **kwargs):
+        opened.append(Path(path).name)
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", counting)
+    answers = files.read("ventas", ["f0.txt", "f1.txt", "f2.txt"])["files"]
+    assert "content" in answers[0] and all("over this call's limit" in a["not_read"] for a in answers[1:])
+    assert "f2.txt" not in opened
+
+
+@pytest.mark.parametrize("from_line", [4, 10**12])
+def test_a_line_past_the_end_says_so(ws, from_line):
+    (ws / "a.txt").write_text("uno\ndos\ntres\n", encoding="utf-8")
+    part = files.read("ventas", ["a.txt"], from_line=from_line)["files"][0]
+    assert part["content"] == "" and part["past_end"] and part["total_lines"] == 3 and "next_line" not in part
+    assert "to_line" not in part
+
+
+@pytest.mark.parametrize("name", [".env", ".ENV", "app/.env.local", ".env.production", "config/.env.staging"])
+def test_secrets_are_never_read_or_searched(ws, name):
+    """Review finding: .env files were read and searched, so in a task in the cloud their values left the computer."""
+    (ws / name).parent.mkdir(parents=True, exist_ok=True)
+    (ws / name).write_text("TOKEN=aguja-secreta\n", encoding="utf-8")
+    (ws / ".env.example").write_text("TOKEN=aguja-de-ejemplo\n", encoding="utf-8")
+    with pytest.raises(PermissionError, match="secrets"):
+        files.read("ventas", [name])
+    found = files.search("ventas", "aguja")
+    assert [r["path"] for r in found["results"]] == [".env.example"] and found["secret_files_not_searched"] == 1
+    assert files.read("ventas", [".env.example"])["files"][0]["content"] == "TOKEN=aguja-de-ejemplo\n"
+
+
+def test_a_file_with_a_second_name_elsewhere_is_not_read(ws, tmp_path):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("aguja fuera\n", encoding="utf-8")
+    try:
+        os.link(outside, ws / "hard.txt")
+    except OSError:
+        pytest.skip("hard links are not available here")
+    with pytest.raises(PermissionError, match="hard link"):
+        files.read("ventas", ["hard.txt"])
+    assert files.search("ventas", "aguja")["results"] == []

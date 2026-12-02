@@ -148,22 +148,27 @@ def workspace_files(workspace: str, folder: str = "") -> dict:
 
 @mcp.tool()
 def workspace_read(workspace: str, paths: list[str], from_line: int = 1, lines: int = 0) -> dict:
-    """Read text files of a workspace (paths relative to it, at most 50), from line `from_line` and `lines` lines (0: to
-    the end). Each answer has `content`, with lines ending in \n whatever the file has, and `line_endings`;
-    when it gives only part, also `total_lines`, `from_line`, `to_line` and, if the file has more, `next_line`, from
-    which to read on (up to 100 KB of a file and 200 KB of the call each time). Or `missing`, or `not_read` with why (not UTF-8 text, larger than
-    20 MB, or nothing left in the call: read it in another). To find something in a large file, workspace_search."""
+    """Read text files of a workspace (paths relative to it, at most 50, each once), from line `from_line` and `lines`
+    lines (0: to the end); lines are counted at 
+ only, as editors and git count them. Each answer has `content`,
+    with lines ending in 
+ whatever the file has, and `line_endings`; when it gives only part, also `from_line`,
+    `to_line`, `total_lines` when it could be counted and, if the file has more, `next_line`, from which to read on (up
+    to 100 KB of a file and 200 KB of the call each time); `past_end` when the file ends before `from_line`;
+    `line_cut` when one line is longer than an answer and only its start is shown. Or `missing`, or `not_read` with
+    why (not UTF-8 text, larger than 20 MB, or nothing left in the call: read it in another). .env files are never
+    read. To find something in a large file, workspace_search."""
     return _safe(workspace_io.read, workspace, paths, from_line, lines)
 
 
 @mcp.tool()
-def workspace_search(workspace: str, text: str, folder: str = "", regex: bool = False,
-                     case_sensitive: bool = False) -> dict:
-    """Find the lines of a workspace's text files that contain `text` (one line, up to 200 characters; a regular
-    expression with `regex`), optionally under `folder`; not in .git, dependencies, caches or build output. Each result
-    has `path`, `line` and the line's `text`; at most 200 (`more` says there were more). Read around a result with
+def workspace_search(workspace: str, text: str, folder: str = "", case_sensitive: bool = False) -> dict:
+    """Find where a workspace's text files contain `text`, literally (one line, up to 200 characters; any case unless
+    `case_sensitive`), optionally under `folder`; not in .git, dependencies, caches, build output or .env files. Each
+    result has `path`, `line`, `column` and the `text` around the place; at most 200. `more` true with `stopped` says it
+    stopped early (results, time, size or files): narrow it with `folder` or a longer text. Read around a result with
     workspace_read(from_line=...)."""
-    return _safe(workspace_io.search, workspace, text, folder, regex, case_sensitive)
+    return _safe(workspace_io.search, workspace, text, folder, case_sensitive)
 
 
 @mcp.tool()

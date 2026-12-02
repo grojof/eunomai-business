@@ -19,6 +19,7 @@ version_save still checks everything that is saved, whatever wrote it.
 import os
 import re
 import stat
+import time
 from pathlib import Path
 
 from . import gitops, guard, rules
@@ -38,9 +39,7 @@ SEARCH_RESULTS = 200
 SEARCH_PATTERN = 200
 """Characters of a search."""
 SEARCH_LINE = 300
-"""Characters of a found line shown."""
-REGEX_LINE = 20_000
-"""Characters of the longest line a regular expression is tried on (a minified file's single line is skipped)."""
+"""Characters shown around a place found."""
 FILES_PER_CALL = 50
 LISTED = 2000
 PATH_CHARACTERS = 400
@@ -272,57 +271,133 @@ def _whole_number(value: object, name: str, least: int) -> int:
     return value
 
 
+_EXAMPLES = {".env.example", ".env.sample", ".env.template"}
+
+
+def _secret(relative: str) -> bool:
+    """A file of secrets (`.env`, `.env.local`...): its values would leave the computer in a task in the cloud, and
+    Claude never needs them. An example of one is not."""
+    name = relative.rsplit("/", 1)[-1].lower().rstrip(". ")
+    return (name == ".env" or name.startswith(".env.")) and name not in _EXAMPLES
+
+
+_SECRET_REASON = ("{path} holds secrets (a .env file): it is never read or searched, so its values never leave the "
+                  "computer; .env.example shows which settings exist")
+
+
+def _readable(top: Path, relative: str) -> Path:
+    """A file the connector may read: not .git, not secrets, by a way without links, with one name."""
+    if _repository(relative):
+        raise PermissionError(".git belongs to the connector; workspace_status says what changed")
+    if _secret(relative):
+        raise PermissionError(_SECRET_REASON.format(path=relative))
+    return _place(top, relative)
+
+
+def _lines(handle) -> "Iterator[bytes]":
+    """A file's lines as editors, git and tracebacks count them: split at \\n only (\\r\\n included), never at a lone
+    \\r, a form feed or the separators Unicode adds. One line at a time, never the whole file."""
+    first = True
+    for raw in handle:
+        if first:
+            raw, first = raw.removeprefix(_BOM), False
+        yield raw
+
+
+def _text_line(raw: bytes, relative: str) -> str:
+    if b"\x00" in raw:
+        raise ValueError(f"{relative} is not text; the connector reads and changes only text files")
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError(f"{relative} is not UTF-8 text; the connector reads and changes only text files") from None
+
+
+def _count_lines(path: Path) -> int:
+    """How many lines a file has, counted on bytes, a block at a time."""
+    count, last = 0, b"\n"
+    with open(path, "rb") as handle:
+        while block := handle.read(1024 * 1024):
+            count += block.count(b"\n")
+            last = block[-1:]
+    return count + (last != b"\n")
+
+
+SCAN_CALL_BYTES = 100 * 1024 * 1024
+"""Bytes one read call may count lines in, to say how many a file has when it gives only part of it."""
+
+
 def read(workspace: str, paths: list[str], from_line: int = 1, lines: int = 0) -> dict:
     """The text of some files, from line `from_line` and `lines` lines (0: to the end), up to READ_BYTES of each and
-    READ_CALL_BYTES in all. What does not fit says from which line to go on (`next_line`). A file not text, larger than
-    FILE_READ_LIMIT, or that does not fit at all in what the call has left is named with why, not read."""
+    READ_CALL_BYTES in all, read a line at a time. What does not fit says from which line to go on (`next_line`). A
+    file not text, larger than FILE_READ_LIMIT, or that does not fit at all in what the call has left is named with
+    why, not read."""
     top = _top(workspace)
     from_line = _whole_number(from_line, "from_line", 1)
     lines = _whole_number(lines, "lines", 0)
-    answers, left = [], READ_CALL_BYTES
-    for path in _limit(paths, "paths"):
-        relative = _relative(path)
-        if _repository(relative):
-            raise PermissionError(".git belongs to the connector; workspace_status says what changed")
-        target = _place(top, relative)
+    named = [_relative(path) for path in _limit(paths, "paths")]
+    if len({relative.lower() for relative in named}) < len(named):
+        raise ValueError("each path once in a call")
+    answers, left, scan = [], READ_CALL_BYTES, SCAN_CALL_BYTES
+    for relative in named:
+        target = _readable(top, relative)
         if not target.is_file():
             answers.append({"path": relative, "missing": True})
             continue
+        _single(target, relative)
         size = target.stat().st_size
         if size > FILE_READ_LIMIT:
             answers.append({"path": relative, "bytes": size, "not_read": f"larger than {FILE_READ_LIMIT} bytes"})
             continue
+        if left <= 0:
+            answers.append({"path": relative, "bytes": size, "not_read": "over this call's limit: read it in another"})
+            continue
+        budget = min(READ_BYTES, left)
+        taken, used, number, cut, ended, bom = [], 0, 0, False, True, False
         try:
-            text, bom = _decode(target.read_bytes(), relative)
+            with open(target, "rb") as handle:
+                bom = handle.read(len(_BOM)) == _BOM
+                handle.seek(0)
+                for raw in _lines(handle):
+                    number += 1
+                    if number < from_line:
+                        continue
+                    if lines and number >= from_line + lines:
+                        ended = False
+                        break
+                    if used + len(raw) > budget:
+                        ended = False
+                        if not taken and budget == READ_BYTES:  # one line larger than an answer: its start, said so
+                            taken.append(raw[:budget].decode("utf-8", "ignore").encode("utf-8"))
+                            used, cut = budget, True
+                        break
+                    _text_line(raw, relative)
+                    taken.append(raw)
+                    used += len(raw)
         except ValueError as exc:
             answers.append({"path": relative, "bytes": size, "not_read": str(exc)})
             continue
-        every = _for_claude(text).splitlines(keepends=True)
-        wanted = every[from_line - 1:from_line - 1 + lines] if lines else every[from_line - 1:]
-        budget = min(READ_BYTES, left)
-        taken, used, cut = [], 0, False
-        for line in wanted:
-            weight = len(line.encode("utf-8"))
-            if used + weight > budget:
-                if not taken and budget == READ_BYTES:  # one line larger than an answer: its start, said so
-                    taken.append(line.encode("utf-8")[:budget].decode("utf-8", "ignore"))
-                    used, cut = budget, True
-                break
-            taken.append(line)
-            used += weight
-        if wanted and not taken:
+        if not taken and not ended and number >= from_line:  # its next line does not fit: the call is spent
+            left = 0
             answers.append({"path": relative, "bytes": size, "not_read": "over this call's limit: read it in another"})
             continue
         left -= used
-        answer = {"path": relative, "content": "".join(taken), "line_endings": _endings(text),
-                  **({"byte_order_mark": True} if bom else {})}
-        if from_line > 1 or len(taken) < len(every):  # a part: where it is in the file
-            answer["total_lines"] = len(every)
+        endings = [b"crlf" if raw.endswith(b"\r\n") else b"lf" for raw in taken if raw.endswith(b"\n")]
+        kind = "lf" if not endings or set(endings) == {b"lf"} else "crlf" if set(endings) == {b"crlf"} else "mixed"
+        text = b"".join(taken).decode("utf-8", "ignore" if cut else "strict")
+        answer = {"path": relative, "content": text.replace("\r\n", "\n") if kind == "crlf" else text,
+                  "line_endings": kind, **({"byte_order_mark": True} if bom else {})}
+        if ended and number < from_line:  # the file ends before the line asked for
+            answer.update(from_line=from_line, total_lines=number, past_end=True)
+        elif from_line > 1 or not ended:  # a part: where it is in the file
+            total = number if ended else _count_lines(target) if size <= scan else None
+            scan -= 0 if ended else size
             answer["from_line"] = from_line
             answer["to_line"] = from_line + len(taken) - 1
-        following = from_line + len(taken)
-        if following <= len(every):  # more in the file: from where to go on
-            answer["next_line"] = following
+            if total is not None:
+                answer["total_lines"] = total
+            if not ended:  # more in the file: from where to go on
+                answer["next_line"] = from_line + len(taken)
         if cut:
             answer["line_cut"] = True
         answers.append(answer)
@@ -346,12 +421,23 @@ def _walk(top: Path, start: Path):
                     yield path, path.relative_to(top).as_posix()
 
 
-def search(workspace: str, text: str, folder: str = "", regex: bool = False, case_sensitive: bool = False) -> dict:
-    """The lines of a workspace's text files that contain `text` (or match it as a regular expression), with their
-    file and line number, up to SEARCH_RESULTS. Read a found place with read(from_line=...)."""
+SEARCH_SECONDS = 20.0
+SEARCH_BYTES = 100 * 1024 * 1024
+SEARCH_FILES = 20_000
+"""What one search may spend: it stops there and says so (`stopped`), well inside the time a call has through the
+link."""
+
+
+def search(workspace: str, text: str, folder: str = "", case_sensitive: bool = False) -> dict:
+    """The places in a workspace's text files that contain `text`, literally (without regard to case unless
+    `case_sensitive`), with their file, line and column and the text around them, up to SEARCH_RESULTS. Read a found
+    place with read(from_line=...). Never a regular expression: one can take longer than any call, and the connector
+    answers one call at a time."""
     top = _top(workspace)
     if not isinstance(text, str) or not text or len(text) > SEARCH_PATTERN or set(text) & set("\x00\r\n"):
         raise ValueError(f"search for one line of text, up to {SEARCH_PATTERN} characters")
+    if not isinstance(case_sensitive, bool):
+        raise ValueError("case_sensitive is true or false")
     start = top
     if folder:
         relative = _relative(folder)
@@ -360,36 +446,56 @@ def search(workspace: str, text: str, folder: str = "", regex: bool = False, cas
         start = _place(top, relative)
         if not start.is_dir():
             raise FileNotFoundError(f"{relative} is not a folder of {workspace}")
-    if regex:
-        try:
-            pattern = re.compile(text, 0 if case_sensitive else re.IGNORECASE)
-        except re.error as exc:
-            raise ValueError(f"not a regular expression: {exc}") from None
-        found_in = lambda line: len(line) <= REGEX_LINE and pattern.search(line) is not None  # noqa: E731
-    else:
-        wanted = text if case_sensitive else text.casefold()
-        found_in = lambda line: wanted in (line if case_sensitive else line.casefold())  # noqa: E731
-    results, searched, not_text, more = [], 0, 0, False
+    literal = re.compile(re.escape(text), 0 if case_sensitive else re.IGNORECASE)  # a literal: no backtracking
+    results, searched, not_searched, secrets, spent, stopped = [], 0, 0, 0, 0, None
+    deadline = time.monotonic() + SEARCH_SECONDS
     for path, relative in _walk(top, start):
-        if more:
+        if searched + not_searched >= SEARCH_FILES:
+            stopped = f"{SEARCH_FILES} files looked at"
+        elif spent >= SEARCH_BYTES:
+            stopped = f"{SEARCH_BYTES // (1024 * 1024)} MB read"
+        elif time.monotonic() > deadline:
+            stopped = f"{int(SEARCH_SECONDS)} seconds"
+        if stopped:
             break
+        if _secret(relative):
+            secrets += 1
+            continue
         try:
-            if path.stat().st_size > FILE_READ_LIMIT:
-                not_text += 1
+            info = path.lstat()
+            if info.st_size > FILE_READ_LIMIT or info.st_nlink > 1:
+                not_searched += 1
                 continue
-            content, _ = _decode(path.read_bytes(), relative)
+            found = []
+            with open(path, "rb") as handle:
+                for number, raw in enumerate(_lines(handle), start=1):
+                    spent += len(raw)
+                    line = _text_line(raw, relative).removesuffix("\n").removesuffix("\r")
+                    match = literal.search(line)
+                    if match:
+                        begin = max(0, match.start() - (SEARCH_LINE - len(text)) // 2)
+                        found.append({"path": relative, "line": number, "column": match.start() + 1,
+                                      "text": line[begin:begin + SEARCH_LINE]})
+                    if len(results) + len(found) > SEARCH_RESULTS or time.monotonic() > deadline:
+                        break
         except (OSError, ValueError):
-            not_text += 1
+            not_searched += 1
             continue
         searched += 1
-        for number, line in enumerate(content.splitlines(), start=1):
-            if found_in(line):
-                if len(results) == SEARCH_RESULTS:
-                    more = True
-                    break
-                results.append({"path": relative, "line": number, "text": line.strip()[:SEARCH_LINE]})
-    return {"workspace": workspace, "text": text, "results": results, "more": more, "files_searched": searched,
-            "files_not_searched": not_text}
+        results += found
+        if len(results) > SEARCH_RESULTS:
+            stopped = f"{SEARCH_RESULTS} results"
+            break
+        if time.monotonic() > deadline:
+            stopped = f"{int(SEARCH_SECONDS)} seconds"
+            break
+    answer = {"workspace": workspace, "text": text, "results": results[:SEARCH_RESULTS], "more": stopped is not None,
+              "files_searched": searched, "files_not_searched": not_searched}
+    if stopped:
+        answer["stopped"] = f"the search stopped after {stopped}; narrow it with folder or a longer text"
+    if secrets:
+        answer["secret_files_not_searched"] = secrets
+    return answer
 
 
 @gitops.one_at_a_time
