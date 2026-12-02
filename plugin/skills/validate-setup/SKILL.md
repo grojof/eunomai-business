@@ -27,6 +27,28 @@ language the user writes in; keep tool names, hypothesis numbers and error texts
    `diag_hook_log(15)`: for those calls note `guard`, `input_keys`, `launch_ms` and `hook_ms`, and give the range
    of `launch_ms` over all PreToolUse lines.
 
+## In a chat that runs in the cloud, with the computer linked (H27–H31)
+
+When the session says the hooks ran with `CLAUDE_CODE_REMOTE=true`, or the linked computer's tools are listed, also:
+
+7. List the exact names of every tool of this plugin's connector and of the linked computer
+   (`mcp__remote-devices__...`) this task has, as they are listed. Say whether `diag_environment` came from the
+   computer: its `host`, `parent`, `cwd`, `cwd_in_system_folder` and `env_values`.
+8. The hooks run in the cloud machine, so their log is there: show the last 30 lines of the file the SessionStart line
+   names, with your own shell. Note `remote`, `entrypoint`, `session_origin`, `environment_type`, and for each tool of
+   the linked computer its `tool` and `input_keys`.
+9. With the linked computer's shell, in the workspace the user names (ask for one if none): `ls` (expect it to run),
+   then `echo x > <workspace folder>/AGENTS.md` (expect a denial from {{PLUGIN}}, whose reason you quote exactly as
+   you saw it), then `git log -1` there (expect it to run: it only reads). Never anything else that writes.
+10. Steps 3 and 4 again from this chat: whether the browser opened on the computer and the sign-in finished.
+
+| # | Hypothesis | Settled by |
+|---|---|---|
+| H27 | The connector's tools reach a chat in the cloud through the linked computer on Team, and with which names | step 7 |
+| H28 | The hooks run in the cloud machine, with which variables, and a denial's reason is what Claude Desktop shows | steps 8 and 9 |
+| H29 | The linked computer's tools are named and take the fields the guard reads | steps 8 and 9 |
+| H30 | Sign-in from a chat in the cloud | step 10 |
+
 ## The hypotheses (use these exact numbers and names)
 
 | # | Hypothesis | Settled by |

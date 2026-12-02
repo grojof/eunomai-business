@@ -19,14 +19,16 @@ every change goes through the connector's `workspace_*` and `version_*` tools. R
    manages it before versions can be created.
 3. Tell the user: start a **new task** in Cowork with the folder `path` selected as the working folder, and
    write there "continue the git validation" (in their language). Stop here unless that folder is already shared
-   with this task.
+   with this task. In a chat that runs in the cloud with the computer linked, ask instead for access to `path` with
+   the linked computer's tool for it, and go on in this chat.
 
 ## Part B · Version, save, send, propose (in a task with the workspace folder selected)
 
-4. With your own file tools, list the selected folder. Note the path **you** see for it and compare it with the
-   connector's `path` from `workspace_list`.
+4. With your own file tools (in a chat in the cloud, the linked computer's), list the selected folder. Note the
+   path **you** see for it, and the names of the tools you used, and compare it with the connector's `path` from
+   `workspace_list`.
 5. `version_create(workspace, "test/<yyyymmdd-hhmm>")` with the current date and time.
-6. With your own file tools (not the connector): add one line at the end of an existing file (`README.md` if
+6. With your own file tools as in step 4 (not the connector): add one line at the end of an existing file (`README.md` if
    there is one) and create `validation/hello.md` with three lines that include accented characters (for example:
    "Prueba de guardado", "Año, canción, pingüino", the date).
 7. `workspace_status(workspace)`: the connector must list exactly the files you created or changed, and

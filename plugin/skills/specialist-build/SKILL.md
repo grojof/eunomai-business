@@ -108,7 +108,8 @@ your sandbox.
   yes. Then `app_preview(workspace)`; while it says `starting`, call it
   again in the same turn, without replying: if the turn ends first the preparation ends with it, and it starts over.
   If you must reply, say that plainly. With `ready`, it is open in their browser; add in one line that they can also
-  see the same address inside Cowork, and if they ask, open it there with Cowork's own browser. Show `user_message`, in every turn it is asked for: the same version answers the one running,
+  see the same address inside Claude, and if they ask, open it there with Claude's own browser (on the linked
+  computer in a task in the cloud). Never open the address from the cloud machine: it is not their computer. Show `user_message`, in every turn it is asked for: the same version answers the one running,
   with the time it has left. `audit_refused` with `newer_on_main` true: `workspace_update`, then `app_preview` again,
   before offering anything else. Any other answer: show `user_message`, and do not offer it again in this task.
   `app_preview_stop(workspace)` when they say stop, whichever task started it, and show what it says: only `stopped`

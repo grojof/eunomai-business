@@ -186,7 +186,7 @@ def test_each_stage_is_a_skill_cowork_can_load_once_a_folder_is_connected():
 def test_a_search_that_finds_no_tool_is_not_a_lost_connection():
     """On 2026-11-03 a search by words missed workspace_clone and the person was told to check their VPN."""
     start = plain(SPECIALIST.split("## Start of every session")[1].split("1. **Sign-in:**")[0])
-    assert "`mcp__plugin_{{PLUGIN}}_{{PLUGIN}}__<tool>`" in start and "`select:`" in start
+    assert "`{{PLUGIN}}__<tool>`" in start and "`select:`" in start and "never a name you assume" in start
     assert "is not a lost connection" in start and "only when a call to one of its tools fails" in start
 
 
@@ -282,3 +282,16 @@ def test_the_life_of_the_main_thing_is_asked_and_its_rules_are_enforced_where_da
     assert "the life of the main thing it keeps" in understand and "what must never happen" in understand
     assert "Every rule the user confirmed is enforced where the data is written" in build
     assert "description=<the summary>" in " ".join(reference("deliver").split())
+
+
+def test_a_task_in_the_cloud_works_on_the_persons_computer_through_the_link():
+    """The unified Claude experience runs every task in the cloud and reaches the computer through Claude Desktop: the
+    connector and the workspaces stay there, and the cloud machine is never taken for them (decision 20)."""
+    start = plain(SPECIALIST.split("## Start of every session")[1].split("1. **Sign-in:**")[0])
+    assert "open Claude Desktop on it, keep it open, and link the computer to this chat with **+ > Devices**" in start
+    assert "never do the work in the cloud instead" in start
+    assert "never a clone or a copy in the cloud taken for the workspace" in start
+    assert "Never open it from the cloud machine" in start and "`127.0.0.1` is not their computer" in start
+    assert "mcp__remote-devices" not in SPECIALIST  # no fixed prefix for any tool
+    build = plain(reference("build"))
+    assert "Never open the address from the cloud machine" in build
