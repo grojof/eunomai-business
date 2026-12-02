@@ -35,6 +35,11 @@
   hook input denied for tool calls; both path fields of a write; more protected names; hooks always from the plugin.
   Tests: `connector/tests/`, `templates/project-plugin/server/tests/`
 
+- [x] 5.2 Final review and validation run: literal search within a budget; reading a line at a time, each path once;
+  column and text around a result; lines at `\n` only; `.env` never read; `past_end`; the hook log's Python and
+  Claude Code versions and start time in the cloud; H6 not applicable in a cloud chat. Tests: `test_workspace_files.py`,
+  `test_hook.py`
+
 ## 6. Docs and release
 
 - [x] 6.1 Decision 20; AGENTS.md; architecture, hooks, barriers, configuration, IT guide, compliance, README; sources;

@@ -85,6 +85,17 @@ The applications themselves never sign people in: their identity proxy does (ste
    other plugins' and project plugins' included, pass as on the computer. A workspace changes only through the
    connector ([decision 20](decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)).
 
+   **Settings of Claude Desktop that touch this** (from its changelog and app bundle, v18.19841.1;
+   [sources](sources.md#the-unified-claude-experience)):
+
+   | Setting | What it does here |
+   |---|---|
+   | `allowManagedHooksOnly: true` in managed settings | Switches the plugin's hooks off: do not set it |
+   | `allowedWorkspaceFolders` with `mode: ro` | Limits Claude's own file tools on the computer, not the linked computer's shell (`device_bash`): it does not replace the guard |
+   | The organization capability `device_tools_enabled` | Read by the app; no documented switch for it. Ask Anthropic before relying on it |
+   | Hooks in some interactive sessions in the cloud | They do not always run ([anthropics/claude-code#107077](https://github.com/anthropics/claude-code/issues/107077), open; H35): the connector's own checks are what always holds |
+   | A call through the link | The server limits it (`local_mcp_rpc_timeout_ms`, about 60 s): the connector's tools answer within that; a search stops after 20 s |
+
 ## 5. The organization's template
 
 Made, never edited by hand: the base plus the organization's layer (brand, languages, CI).

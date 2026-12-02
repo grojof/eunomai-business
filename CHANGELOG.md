@@ -39,6 +39,13 @@ system `PATH`: the build now refuses a path.
 - **Project-plugin template:** its hook checks the same wherever it runs (in the cloud machine no workspace is
   registered, so it denies nothing there) and refuses input it cannot read; `uv` a command name; `uv -q` in its
   commands. Its server's tools pass in a linked task, as other servers' do.
+- **After the final review and a validation run on a person's computer:** the search is literal, never a regular
+  expression (one took 16 s on 27 characters and held the connector), and stops after 20 s, 100 MB or 20,000 files,
+  saying so; a read goes a line at a time (two lines of a 20 MB file took 680 MB), each path once, and reads nothing
+  once the call's share is spent; results give the column and the text around the place; lines are counted at `\n`
+  only; `.env` files and files with a second hard link are never read or searched; a line past the end says
+  `past_end`. The diagnostic hook's log records the Python and Claude Code versions and the start time in the cloud
+  too, and `validate-setup` reports H6 as not applicable in a chat in the cloud.
 - **After an independent review of this version:**
   - a project plugin's hook checks every path eunomai-business's `workspace_write`, `workspace_edit`,
     `workspace_delete` and `workspace_move` name (both of a move) against the project's rules; they reached Claude's

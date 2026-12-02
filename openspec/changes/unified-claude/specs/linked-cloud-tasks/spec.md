@@ -50,6 +50,16 @@ itself every path they touch.
 - **WHEN** what is read or written is over the connector's size limits
 - **THEN** it refuses with a reason
 
+#### Scenario: A search that would take too long
+
+- **WHEN** `workspace_search` is given text that would be a costly regular expression, or the workspace is large
+- **THEN** it searches the text literally and stops within its budget, saying why
+
+#### Scenario: Secrets
+
+- **WHEN** `workspace_read` or `workspace_search` would read `.env` or `.env.local`
+- **THEN** it refuses or skips the file, and `.env.example` is still read
+
 #### Scenario: The organization's rules cannot be read
 
 - **WHEN** a workspace tool would change a file and the build's `policy.json` cannot be found or read
