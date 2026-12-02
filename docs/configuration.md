@@ -48,7 +48,7 @@ python tools\build.py --all             # the configuration and every variant, e
 
 | Key | Default | What it does |
 |---|---|---|
-| `uv` | `uv` | Command that starts the connector. Keep the default when possible: hooks run through whichever shell Claude Desktop uses, and the bare command works in all of them. A full path is a fallback; if it contains spaces it is quoted, which PowerShell does not accept. |
+| `uv` | `uv` | Command that starts the connector and the hooks: a command name found on the `PATH`, never a path, which the build refuses. The hooks also run in Anthropic's cloud machine of every task of the unified experience, where the uv is Anthropic's and a path of this computer does not exist; the tool-call hook would then block Claude's own tools in every chat. Put IT's uv on the system `PATH` ([installing uv](#installing-uv-in-an-organization)). |
 | `connector_source` | `bundled` | `bundled`: the connector ships inside the zip. `path`: it runs from `connector_path` (development only). Any other value is an error. |
 | `connector_path` | — | Folder of the connector source; required when `connector_source` is `path`. |
 | `plugin_name` | `eunomai-business` | The plugin's name: what people install and see, the prefix of its tools (`mcp__plugin_<name>_<name>__<tool>`) and skills (`<name>:specialist`), its folder on each computer (`%LOCALAPPDATA%\<name>`), its default workspaces folder and the start of every e-mail subject it prepares. 1 to 40 lowercase ASCII letters, digits and hyphens. See [several plugins on one computer](#several-plugins-on-one-computer). |
@@ -108,8 +108,13 @@ up to 20,000 characters, so a copy edited in the folder does not count), `organi
   setting **Computer access** on: when off, "web, mobile, and scheduled tasks can't use a user's linked computer",
   and the connector, the workspaces and the preview are on that computer. Make sure people can link their computers
   (trusted devices, if the organization limits them), and tell them that Claude Desktop must stay open while they
-  work ([sources](sources.md#the-unified-claude-experience)). Pro and Max plans have no organization controls: they
-  are not a supported setup.
+  work ([sources](sources.md#the-unified-claude-experience)). Of what the linked computer relays the guard lets
+  through only the connector, the browser pane, tools that only read and Claude's own stores; its shell, its writes,
+  its permission requests and computer use are denied, and a workspace changes only through the connector ([hooks and rules](hooks.md#what-the-linked-computer-relays)). Other plugins' local
+  servers are denied in such a task too, a project plugin's included. Hooks run in every chat, so this holds in all
+  the chats of people who have the plugin, not only in its own, and the organization's `Bash` rules reach Claude's own
+  shell in every chat's cloud machine. Pro and Max plans have no organization controls: they are not a supported
+  setup.
 - **Organization controls in Claude** that complement the plugin
   ([Anthropic](https://claude.com/docs/plugins/admin)): make eunomai-business *Required* for business users, keep
   plugins and skills from other sources under review, and, on Enterprise, turn on skill and plugin security
@@ -117,8 +122,7 @@ up to 20,000 characters, so a copy edited in the folder does not count), `organi
   `organization_skills`.
 
 **`workspaces_root`:** avoid folders synced by OneDrive (a synced `.git` folder breaks) and anything under
-`AppData` (Claude Desktop may redirect it). It must end in a folder's own name, not a variable: the guard in a task
-in the cloud knows a workspace by that name, which the build writes into its command. The folder holds the users' work; see
+`AppData` (Claude Desktop may redirect it). The folder holds the users' work; see
 [data-on-computers.md](data-on-computers.md).
 
 ### Seeing the application on a person's computer
@@ -267,13 +271,14 @@ provide uv to a plugin, so IT deploys it ([decision 9](decisions.md#9--it-provid
 
 | Topic | Recommendation |
 |---|---|
-| How to deploy | uv is one executable. IT distributes the version it has validated with its usual tools (Intune, Group Policy, a software catalogue) to a folder application control allows and only IT may change, such as `C:\Program Files\uv\`, and adds that folder to the **system** PATH, keeping `uv` as it is in the build. Windows puts the system PATH before each user's, so IT's uv comes before any a person installed in their profile. A full path in `uv` is not the way here: one with a space is quoted, and the hooks, which Claude Desktop may run through PowerShell, do not accept a quoted command. **Use uv 0.13.4 or later**: earlier versions are affected by [GHSA-hq85-5cpj-mr62](https://github.com/astral-sh/uv/security/advisories/GHSA-hq85-5cpj-mr62) (high). Tested with uv 0.13.5 |
+| How to deploy | uv is one executable. IT distributes the version it has validated with its usual tools (Intune, Group Policy, a software catalogue) to a folder application control allows and only IT may change, such as `C:\Program Files\uv\`, and adds that folder to the **system** PATH, keeping `uv` as it is in the build. Windows puts the system PATH before each user's, so IT's uv comes before any a person installed in their profile. A full path in `uv` is refused by the build: the hooks run in the cloud machine too, where only a command name is found. **Use uv 0.13.4 or later**: earlier versions are affected by [GHSA-hq85-5cpj-mr62](https://github.com/astral-sh/uv/security/advisories/GHSA-hq85-5cpj-mr62) (high). Tested with uv 0.13.5 |
 | For a test computer | The official per-user installer (`powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"`), then restart Claude Desktop |
 | Python | Always uv's own: **a Python from the Microsoft Store is neither needed nor used**, nor is any other on the computer. The connector runs on the version in its `.python-version`; a preview runs on what the project's `.python-version` says (with no such file, the newest Python uv has), and the base application follows the same rule ([decision 17](decisions.md#17--the-newest-python-with-full-support)). So IT does one of two things: deploys those versions, run as each person since the folder is per user (`uv python install <version>`), or allows the addresses below |
 | What a person downloads the first time | Measured on a computer with empty uv folders, connector and base application: 22 MB for each Python, 69 MB on disk, and 18 MB and 20 MB of packages, 50 MB and 70 MB in uv's cache. In all about 82 MB down and 257 MB on disk. Every audit also reads about 12 MB of package information, for 51 packages |
 | Network | Through the proxy, for uv: `files.pythonhosted.org` for packages, `pypi.org` for what builds the connector, and, unless the Pythons are deployed, `releases.astral.sh`, or else `github.com` with `release-assets.githubusercontent.com`. For the audit: `pypi.org`, `api.osv.dev`, `registry.npmjs.org` for npm packages, and the source repositories' hosts, mostly `github.com`. When one is closed, the person is told in plain words and the report for IT names it. A preview's installation receives the proxy variables and no `UV_` ones, so a mirror set there does not reach it |
 | Application control | Policies such as AppLocker often block programs in the user's profile. Allow uv where it is deployed |
 | Updates | IT updates uv like any other tool, after checking it against the connector's tests. A uv too old for an option the plugin uses fails to start the connector, with the error in Claude Desktop's logs |
+| In the cloud machine | In a task of the unified experience the hooks run in Anthropic's machine, on the uv and Python it has: any Python 3.10 or later, never a download (`--python-preference managed --python ">=3.10"`). Nothing there is IT's to deploy; whether it still has them is a check on every update ([validation](validation/hypotheses.md), H34) |
 | Computers that already have uv | Developers and IT keep their own uv: with IT's on the system PATH, the connector uses it; `where.exe uv` shows which comes first. The download cache is shared, which is harmless. Environment variables starting with `UV_` still apply: do not set them globally on business users' computers |
 
 ## Several plugins on one computer
@@ -300,10 +305,10 @@ Set by the plugin from the build; listed so nothing is hidden. Users never set t
 | Variable | Content |
 |---|---|
 | `EUNOMAI_PLUGIN` | `plugin_name`: whose folder, sign-ins and workspaces the connector uses. The hooks get it as `--plugin` |
-| (the guard's `--workspaces-folder`) | The last name of `workspaces_root`: how the guard in a task in the cloud knows a workspace on the computer |
 | `EUNOMAI_PLATFORM` | `platform`: whose API opens pull requests and reads their reviews. An unknown or unsupported one stops the connector as it starts |
 | `EUNOMAI_PROVIDERS` | The `providers` object, as JSON |
 | `EUNOMAI_WORKSPACES_ROOT` | `workspaces_root` |
+| `EUNOMAI_POLICY` | The organization's deny rules (`policy.json` in the plugin), which the workspace tools apply as the guard does; without it, the `policy.json` beside the bundled connector |
 | `EUNOMAI_DIAGNOSTICS` | `1` or `0`, from `diagnostics` |
 | `EUNOMAI_SUPPORT_EMAIL` | `support_email` |
 | `EUNOMAI_SPECIALIST` | The specialist's settings, as JSON |

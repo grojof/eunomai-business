@@ -3,7 +3,7 @@
 ## Purpose
 
 How the plugin works when a task runs in Anthropic's cloud (the unified Claude experience) and reaches the person's
-computer, where the connector and the workspaces are, through Claude Desktop.
+computer, where the connector and the workspaces are, through Claude Desktop: only through the connector.
 
 ## ADDED Requirements
 
@@ -14,98 +14,123 @@ NOT be refused for being in the cloud.
 
 #### Scenario: A prompt in a cloud task
 
-- **WHEN** a prompt is submitted in a session where `CLAUDE_CODE_REMOTE` is `true` or `CLAUDE_CODE_REMOTE_SESSION_ID`
-  is set
+- **WHEN** a prompt is submitted in a session where `CLAUDE_CODE_REMOTE` is `true`
 - **THEN** the hook answers no `decision: block` and the prompt goes on
 
 #### Scenario: A session in the cloud that uses this plugin
 
 - **WHEN** a prompt is submitted in a cloud session whose transcript shows this plugin's specialist or its tools, by
   any of their names
-- **THEN** the hook adds context for that turn: the connector runs on the person's computer, its tools end in
-  `<plugin>__<tool>` whatever comes before, Claude's own shell and files are the cloud machine's, the preview is not
-  opened from there, and when the tools are missing the person opens Claude Desktop, keeps it open and links the
-  computer with + > Devices
+- **THEN** the hook adds context for that turn: the connector runs on the person's computer, a workspace changes only
+  through the workspace tools, the linked computer's own tools are refused, Claude's own shell and files are the cloud
+  machine's, and when the tools are missing the person opens Claude Desktop, keeps it open and links the computer with
+  + > Devices
 
-#### Scenario: Any other cloud session
+### Requirement: A workspace's files change only through the connector
 
-- **WHEN** the transcript does not show this plugin
-- **THEN** the hook adds nothing
+The connector SHALL offer `workspace_files`, `workspace_read`, `workspace_write`, `workspace_edit`,
+`workspace_delete` and `workspace_move`, which name the workspace, never a folder, and SHALL check on the computer
+itself every path they touch.
 
-### Requirement: In the cloud only what reaches the computer is checked
+#### Scenario: A path that leads out of the workspace
 
-In the cloud, Claude's own tools (Write, Edit, MultiEdit, NotebookEdit, Bash, the sandbox shell), the connector's
-tools however relayed, the linked computer's browser and other local servers SHALL pass without the deny rules being
-read. The linked computer's own tools (`mcp__remote-devices__<name>` with no further `__`) SHALL be checked.
+- **WHEN** a workspace tool is given `../outside.md`, an absolute path, or a path through a link or junction that
+  resolves outside the workspace
+- **THEN** it refuses and changes nothing
 
-#### Scenario: Writing a protected file in the cloud machine
+#### Scenario: A protected file
 
-- **WHEN** Claude writes `AGENTS.md` or `start.bat` with Write in a cloud task
-- **THEN** the hook lets it through, even with an unreadable rules file
+- **WHEN** a workspace tool would write, edit, move or remove `AGENTS.md`, `CLAUDE.md`, anything in `.git`, Claude's or
+  the project's configuration, continuous integration, or a file Windows runs on a double click
+- **THEN** it refuses and changes nothing
 
-#### Scenario: A command on the computer writes a protected file
+#### Scenario: Too large
 
-- **WHEN** `device_bash` runs a command that writes `AGENTS.md`, `.github/`, `.git/` or an executable in a folder
-  inside the workspaces folder, or an executable anywhere
-- **THEN** it is denied with the same reason as on the computer
+- **WHEN** what is read or written is over the connector's size limits
+- **THEN** it refuses with a reason
 
-#### Scenario: git in a workspace on the computer
+### Requirement: Of what the linked computer relays, only an exact list passes
 
-- **WHEN** `device_bash` runs a git command that can write, in a folder inside the workspaces folder or with a folder
-  the text does not show while the command names a workspace
-- **THEN** it is denied; reading commands (`git log`) are not
+The guard SHALL decide by the tool's name alone, never by a variable such as `CLAUDE_CODE_REMOTE`. Of the tools the
+linked computer relays or turns on, it SHALL let through only an exact list of names (docs/hooks.md), and SHALL deny
+every other one with a reason that names the connector's tools to use instead.
 
-#### Scenario: The workspaces folder itself
+#### Scenario: The linked computer's shell
 
-- **WHEN** a command removes, moves or makes the workspaces folder or a workspace's own folder
-- **THEN** it is denied: only the connector makes, moves and removes them
+- **WHEN** `mcp__remote-devices__device_bash` is called with any command, in the cloud or not
+- **THEN** it is denied, and the reason names the workspace tools, the version tools, `app_preview` and `app_tests`
 
-#### Scenario: Files written to the computer
+#### Scenario: Writes and wider permissions on the computer
 
-- **WHEN** `device_stage_files` or `device_commit_files` names a protected path in a workspace, or names a workspace
-  and a relative protected path, or an executable anywhere, or an 8.3 short name
-- **THEN** it is denied; the fields are read whatever they are called, and what a file contains is not a path
+- **WHEN** `device_commit_files`, `device_request_folder_access`, `device_request_delete_permission`, a `computer_*`
+  tool or `enable__mcp__remote-devices__computer` is called
+- **THEN** it is denied
 
-#### Scenario: The organization's rules
+#### Scenario: A name under the plugin's that is not one of the connector's tools
 
-- **WHEN** an organization's `Bash(...)` rule matches a `device_bash` command, or an `Edit(...)` rule matches a path a
-  device tool writes inside a workspace
-- **THEN** it is denied with that rule's reason; asking for a folder's access is not a write
+- **WHEN** `mcp__remote-devices__plugin_<plugin>_<plugin>__<name>` is called and `<name>` is not one of the
+  connector's tools
+- **THEN** it is denied
 
-#### Scenario: A tool of the computer the plugin does not know
+#### Scenario: An unknown tool or another local server
 
-- **WHEN** a `mcp__remote-devices__device_*` tool is neither a known reader nor a known writer
-- **THEN** it is denied with a reason that says so
+- **WHEN** any other name under those prefixes is called
+- **THEN** it is denied
 
-### Requirement: The guard knows a workspace by the workspaces folder's name
+#### Scenario: The connector, the browser pane and reading
 
-The build SHALL pass the workspaces folder's name to the guard, and SHALL refuse a `workspaces_root` that does not end
-in a plain folder name. In the cloud a path SHALL count as in a workspace when it holds that name followed by one more
-folder.
+- **WHEN** a connector tool through the link, a `Claude_Browser__` tool, `get_device_info`, `device_list_dir`,
+  `list_devices`, `device_stage_files`, or one of Claude's own stores (`list_artifacts`, `list_legacy_live_artifacts`,
+  `create_artifact`, `update_artifact`, `project_memory_read`, `project_memory_write`) is called
+- **THEN** the guard lets it through
 
-#### Scenario: A root that ends in a variable
+### Requirement: Claude's own tools keep the local checks
 
-- **WHEN** `workspaces_root` is `%USERPROFILE%` or `~`
-- **THEN** the build lists it as a configuration error
+Write, Edit, MultiEdit, NotebookEdit, Bash and the sandbox shell SHALL get the file guard, git in a workspace and the
+organization's rules wherever the hook runs. A path SHALL be judged as written and as it resolves through links. An
+input the guard cannot read SHALL be refused.
 
-### Requirement: A hook's reason is the first thing on its output
+#### Scenario: An executable written in the cloud machine
 
-Every command that starts a hook or the connector SHALL run uv quiet, and in the cloud the hooks SHALL run from the
-connector's source with the standard library alone, making no environment.
+- **WHEN** Claude writes `start.bat` with Write in a cloud task
+- **THEN** it is denied, as on the computer
+
+#### Scenario: A command the guard cannot read
+
+- **WHEN** a shell command is longer than the guard reads
+- **THEN** it is denied with a reason that says how to write long content
+
+### Requirement: The hooks start anywhere they run
+
+Every hook SHALL run uv quiet on any Python 3.10 or later, never downloading one, and the build SHALL refuse a `uv`
+that is not a command name.
 
 #### Scenario: uv warns about a deprecated variable
 
 - **WHEN** a hook runs where `UV_NATIVE_TLS` is set
 - **THEN** nothing of uv's reaches standard error, and the guard's JSON answer is what Claude Desktop shows
 
-### Requirement: The specialist works through the linked computer
+#### Scenario: A path for uv
 
-The skills SHALL tell Claude to use the connector's tools whatever their prefix, to check first that the connector
-answers, to ask the person to open Claude Desktop and link the computer when its tools are missing, never to do a
-workspace's work with the cloud machine's shell, and to open the preview on the computer, never from the cloud.
+- **WHEN** the configuration sets `uv` to `C:/Program Files/uv/uv.exe`
+- **THEN** the build lists it as a configuration error
+
+### Requirement: The specialist works through the connector
+
+The skills SHALL check first that the connector answers, guide the person to open Claude Desktop and link the
+computer when its tools are missing, read and change a workspace's files only with the workspace tools, never use the
+linked computer's own tools for a workspace, name no fixed tool prefix, and open the preview on the computer, never
+from the cloud machine.
 
 #### Scenario: The connector's tools are missing
 
-- **WHEN** a task in the cloud has none of the connector's tools
-- **THEN** the specialist asks the person, in plain words, to open Claude Desktop on their computer, keep it open and
-  link the computer with + > Devices, and does not improvise in the cloud
+- **WHEN** a task has none of the connector's tools, or a call to one fails
+- **THEN** the specialist tells the person, step by step and in plain words, to open Claude Desktop on their computer,
+  keep it open and link the computer with + > Devices, and does no workspace work in the cloud machine or with the
+  linked computer's tools
+
+#### Scenario: A change to a workspace in a chat in the cloud
+
+- **WHEN** the specialist changes a file of the workspace
+- **THEN** it uses `workspace_write` or `workspace_edit`, and a copy in the cloud machine is never taken for the
+  workspace
