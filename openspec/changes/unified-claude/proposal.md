@@ -18,7 +18,7 @@ protected as in Cowork on the computer. Sources: [docs/sources.md](../../../docs
 - **Decision 20, superseding decision 1's refusal of the cloud:** a task in the cloud is accepted, and it touches the
   person's computer only through the connector. Decision 7 holds: nothing runs on the computer but the preview and
   the tests, through the connector.
-- **Workspace tools in the connector:** `workspace_files`, `workspace_read`, `workspace_write`, `workspace_edit`,
+- **Workspace tools in the connector:** `workspace_files`, `workspace_read`, `workspace_search`, `workspace_write`, `workspace_edit`,
   `workspace_delete`, `workspace_move`. They check on the computer itself that a path stays inside the workspace
   (no link or junction followed, no hard-linked file changed), is not a protected file (`AGENTS.md`, `CLAUDE.md`,
   `.git`, configuration, continuous integration, executables) nor one the organization's `Edit` rules deny, and is

@@ -203,8 +203,8 @@ computer itself. These barriers keep that from becoming a way to run commands on
 ### A workspace's files through the connector
 
 In a task in the cloud nothing of the workspace is in Claude's machine: the specialist reads and changes it only with
-the connector's workspace tools (`workspace_files`, `workspace_read`, `workspace_write`, `workspace_edit`,
-`workspace_delete`, `workspace_move`), and uses them on the computer too. Their checks run on the computer itself.
+the connector's workspace tools (`workspace_files`, `workspace_read`, `workspace_search`, `workspace_write`,
+`workspace_edit`, `workspace_delete`, `workspace_move`), and uses them on the computer too. Their checks run on the computer itself.
 
 | Barrier | Why |
 |---|---|
@@ -214,7 +214,7 @@ the connector's workspace tools (`workspace_files`, `workspace_read`, `workspace
 | Every link or junction on the way, the file itself included, is refused, never followed, and the resolved path must stay inside; a file with more than one hard link is not changed | A link planted in the workspace cannot lead a write elsewhere |
 | `.git` is never read, listed or written. Writing, editing or moving onto the project's context (`AGENTS.md`, `CLAUDE.md`), its declaration (`.eunomai/`), Claude's configuration (`.claude/`, `.mcp.json`), continuous integration, what runs on its own when a computer opens or installs the project (`.vscode/`, `.husky/`, `.npmrc`), submodules (`.gitmodules`), an executable or an 8.3 short name is refused, by the same rule as the file guard, regardless of case; so is a path the organization's `Edit` rules deny. Those rules come from the build's `policy.json`: if it cannot be found or read, no file is changed and IT gets the report. Removing or moving away an executable is allowed, as cleanup; never the context or the configuration. A move never overwrites | The same files the file guard and the save protect, decided where the disk is, not from the text of a call |
 | Text only, UTF-8, no NUL. A write keeps a file's line endings (LF or CRLF) and byte order mark; a read returns `\n` lines and says which the file had | Files go in as the person's project has them |
-| Limits: a write 512 KB per file, 2 MB and 50 files per call; a read 100 KB per file and 200 KB per call, the rest named as not read and why; a listing 2,000 files, skipping `.git`, environments, caches and build output by name | A call cannot fill the disk or the conversation |
+| Limits: a write 512 KB per file, 2 MB and 50 files per call; a read 100 KB of a file and 200 KB per call, a larger file in parts by lines (`next_line`) up to 20 MB; a search 200 results; a listing 2,000 files, skipping `.git`, environments, caches and build output by name | A call cannot fill the disk or the conversation |
 | One operation at a time per workspace, with the version tools; each file is written to a temporary file beside it and then replaced | A save never sees a half-written file |
 | Right before writing, replacing, removing or moving, the way is checked again and the real place of the temporary file, the file or its folder must still be inside | A link put in the way after the first checks stops the change |
 | They write files and never run them | Nothing runs on the computer but the preview and the tests ([decision 7](decisions.md#7--nothing-runs-on-the-users-computer-except-a-preview-it-turns-on)) |
@@ -222,8 +222,8 @@ the connector's workspace tools (`workspace_files`, `workspace_read`, `workspace
 What they write is still saved by `version_save`, which checks everything again before it reaches the repository.
 These checks run in the connector, so they hold whether or not a hook ran. A project plugin's own deny rules are not
 among them: the connector does not know them, and the project plugin's hook checks every path these tools name; where
-hooks do not run (H35), a project's rules do not hold for them. A file over 100 KB cannot be read through them yet (no
-line ranges). A link planted between the last check and the replace, a moment, could still lead it elsewhere;
+hooks do not run (H35), a project's rules do not hold for them. A file over 20 MB, or not UTF-8 text, is not read through them. A
+link planted between the last check and the replace, a moment, could still lead it elsewhere;
 `version_save` checks everything again. There is no limit on how much they write over many calls.
 
 ### What `.git` can change

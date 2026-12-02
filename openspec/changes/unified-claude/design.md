@@ -37,7 +37,8 @@ any form (that would take a new decision answering decision 7); ruling other MCP
   H27, observed on 2026-12-02.
 - [The connector does not know a project plugin's own deny rules] → the project plugin's hook checks every path the
   workspace tools name; where hooks do not run (H35) they do not hold for those tools.
-- [A file over 100 KB cannot be read with `workspace_read`: no line ranges yet] → said in the answer (`not_read`).
+- [A file larger than one answer (100 KB)] → `workspace_read` gives it in parts by lines (`next_line`), and
+  `workspace_search` finds a place in it; only a file over 20 MB or not UTF-8 text is not read.
 - [Between the check for links and the write, a link could be planted (a time-of-check gap)] → the write goes through
   a temporary file and a replace inside the checked folder, and `version_save` checks everything again; still open.
 - [`device_stage_files` copies the computer's files into the cloud machine] → it is a read; reads are not ruled by the

@@ -624,15 +624,16 @@ ENABLE_REFUSED = frozenset({"computer"})
 CONNECTOR_TOOLS = frozenset({
     "sign_in_start", "sign_in_status", "whoami", "sign_out",
     "workspace_clone", "workspace_list", "workspace_status", "workspace_update",
-    "workspace_files", "workspace_read", "workspace_write", "workspace_edit", "workspace_delete", "workspace_move",
+    "workspace_files", "workspace_read", "workspace_search", "workspace_write", "workspace_edit", "workspace_delete",
+    "workspace_move",
     "version_create", "version_continue", "version_save", "version_send", "version_propose", "version_to_test",
     "specialist_settings", "app_preview", "app_preview_stop", "app_tests", "dependency_check", "dependency_audit",
     "project_request", "project_request_done", "project_request_withdraw",
     "diag_environment", "diag_reach", "diag_hook_log"})
 """The connector's tools (server.py; a test keeps the two equal). Through the link only these pass under the plugin's
 name: anything else there is not this connector's."""
-FILE_TOOLS = ("workspace_files", "workspace_read", "workspace_write", "workspace_edit", "workspace_delete",
-              "workspace_move")
+FILE_TOOLS = ("workspace_files", "workspace_read", "workspace_search", "workspace_write", "workspace_edit",
+              "workspace_delete", "workspace_move")
 COMMAND_LIMIT = 100_000
 """Characters of a shell command the guard reads; a longer one is refused, never let through unread."""
 PATH_LIMIT = 4096

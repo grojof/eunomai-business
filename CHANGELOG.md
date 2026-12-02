@@ -13,7 +13,7 @@ warning of uv's.
 open and link the computer to the chat with **+ > Devices**. `uv` in the configuration must be a command name on the
 system `PATH`: the build now refuses a path.
 
-- **A workspace's files through the connector:** new tools `workspace_files`, `workspace_read`, `workspace_write`,
+- **A workspace's files through the connector:** new tools `workspace_files`, `workspace_read` (whole or in parts, by lines), `workspace_search`, `workspace_write`,
   `workspace_edit`, `workspace_delete` and `workspace_move`, which check on the computer itself that a path stays in
   the workspace (no link followed), is not a protected file, an executable or a path the organization's `Edit` rules
   deny, and is within the size limits; text only, line endings kept. The specialist uses them everywhere: in a chat in

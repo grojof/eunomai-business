@@ -28,7 +28,8 @@ NOT be refused for being in the cloud.
 
 ### Requirement: A workspace's files change only through the connector
 
-The connector SHALL offer `workspace_files`, `workspace_read`, `workspace_write`, `workspace_edit`,
+The connector SHALL offer `workspace_files`, `workspace_read` (whole, or in parts by lines for a large file),
+`workspace_search`, `workspace_write`, `workspace_edit`,
 `workspace_delete` and `workspace_move`, which name the workspace, never a folder, and SHALL check on the computer
 itself every path they touch.
 

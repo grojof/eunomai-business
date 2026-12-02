@@ -46,13 +46,18 @@ every path there: inside the workspace, never a file IT keeps, never an executab
 | To | Tool |
 |---|---|
 | See which files there are | `workspace_files` |
-| Read a file | `workspace_read` |
+| Read a file, or the lines from `from_line` | `workspace_read` |
+| Find where something is (an icon, a component, a name) | `workspace_search` |
 | Create a file, or write it whole | `workspace_write` |
 | Change part of a file | `workspace_edit` |
 | Move or rename a file | `workspace_move` |
 | Remove a file | `workspace_delete` |
 
-- **What they refuse or leave out** (a file IT keeps, a file too large, `not_read`) is said in their answer: tell the
+- **A large file is read in parts**: an answer with `next_line` has more; read on from there, or find the place first
+  with `workspace_search` and read around it. Large indexes (the icons', the components') are searched, not read whole.
+- **Reading on the computer itself** (Cowork on the computer, Claude Code): your own tools that only read (Read, Grep,
+  Glob) may read the workspace folder too. Changing it is always with the workspace tools.
+- **What they refuse or leave out** (a file IT keeps, a file not text, `not_read`) is said in their answer: tell the
   person in plain words if it matters, and never get around it with other tools.
 - **Never the linked computer's own tools for a workspace**: not its shell, not its tools that write files, copy them
   or ask for a folder. Those that act on the computer are refused, and the refusal says what to use instead; a copy

@@ -2,7 +2,7 @@
 
 ## 1. Connector
 
-- [x] 1.1 Workspace tools `workspace_files`, `workspace_read`, `workspace_write`, `workspace_edit`,
+- [x] 1.1 Workspace tools `workspace_files`, `workspace_read` (in parts), `workspace_search`, `workspace_write`, `workspace_edit`,
   `workspace_delete`, `workspace_move`: by workspace name; paths inside the workspace with links resolved; protected
   files and executables refused; size limits. Tests: the connector's suite
 

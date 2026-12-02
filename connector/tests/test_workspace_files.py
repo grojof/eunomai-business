@@ -259,7 +259,7 @@ def test_only_text_is_read_or_changed(ws):
     (ws / "big.csv").write_bytes(b"a,b\n" * (files.READ_BYTES // 4 + 1))
     read = {item["path"]: item for item in files.read("ventas", ["logo.png", "big.csv"])["files"]}
     assert "not UTF-8 text" in read["logo.png"]["not_read"] and "content" not in read["logo.png"]
-    assert "larger than" in read["big.csv"]["not_read"]
+    assert read["big.csv"]["from_line"] == 1 and read["big.csv"]["next_line"] > 1  # a large file is read in parts
     with pytest.raises(ValueError, match="text"):
         files.write("ventas", [{"path": "logo.png", "content": "x"}])
     assert (ws / "logo.png").read_bytes().startswith(b"\x89PNG")
@@ -350,3 +350,98 @@ def test_names_windows_reads_otherwise_and_files_that_run_on_their_own_are_refus
     with pytest.raises((ValueError, PermissionError)):
         files.write("ventas", [{"path": path, "content": "x"}])
     assert files.write("ventas", [{"path": "package.json", "content": "{}"}])["written"]  # an application needs it
+
+
+# --- reading in parts and searching -----------------------------------------------------------------------------------
+
+def read_all(path: str) -> str:
+    """A file read in parts, as Claude would: from line 1, then from each answer's next_line."""
+    parts, line = [], 1
+    while True:
+        answer = files.read("ventas", [path], from_line=line)["files"][0]
+        assert len(answer["content"].encode("utf-8")) <= files.READ_BYTES
+        parts.append(answer["content"])
+        if "next_line" not in answer:
+            return "".join(parts)
+        line = answer["next_line"]
+
+
+def test_a_file_larger_than_an_answer_is_read_whole_in_parts(ws):
+    """The base's own icon and component indexes are hundreds of KB: Claude must be able to read all of them."""
+    text = "".join(f"línea {n}: {'x' * (n % 90)}\n" for n in range(1, 8001))
+    (ws / "tools").mkdir()
+    (ws / "tools" / "index.json").write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
+    assert len(text.encode("utf-8")) > 3 * files.READ_BYTES
+    first = files.read("ventas", ["tools/index.json"])["files"][0]
+    assert first["total_lines"] == 8000 and first["line_endings"] == "crlf" and first["to_line"] < 8000
+    assert read_all("tools/index.json") == text  # every line once, in order, as Claude writes text
+
+
+def test_a_range_of_lines_is_read(ws):
+    (ws / "a.txt").write_text("".join(f"{n}\n" for n in range(1, 101)), encoding="utf-8")
+    answer = files.read("ventas", ["a.txt"], from_line=10, lines=5)["files"][0]
+    assert answer["content"] == "10\n11\n12\n13\n14\n"
+    assert (answer["from_line"], answer["to_line"], answer["next_line"], answer["total_lines"]) == (10, 14, 15, 100)
+    last = files.read("ventas", ["a.txt"], from_line=99, lines=50)["files"][0]
+    assert last["content"] == "99\n100\n" and "next_line" not in last
+    whole = files.read("ventas", ["a.txt"])["files"][0]
+    assert "from_line" not in whole and "next_line" not in whole and "total_lines" not in whole
+    for wrong in ({"from_line": 0}, {"lines": -1}, {"from_line": True}, {"from_line": "2"}):
+        with pytest.raises(ValueError):
+            files.read("ventas", ["a.txt"], **wrong)
+
+
+def test_a_line_larger_than_an_answer_gives_its_start_and_says_so(ws):
+    (ws / "app.min.js").write_text("é" * files.READ_BYTES + "\nfin\n", encoding="utf-8")
+    answer = files.read("ventas", ["app.min.js"])["files"][0]
+    assert answer["line_cut"] and answer["next_line"] == 2 and len(answer["content"].encode()) <= files.READ_BYTES
+    assert files.read("ventas", ["app.min.js"], from_line=2)["files"][0]["content"] == "fin\n"
+
+
+def test_a_file_too_large_to_read_even_in_parts_is_named(ws, monkeypatch):
+    monkeypatch.setattr(files, "FILE_READ_LIMIT", 10)
+    (ws / "huge.log").write_text("x" * 11, encoding="utf-8")
+    assert "larger than" in files.read("ventas", ["huge.log"])["files"][0]["not_read"]
+
+
+def test_search_finds_lines_by_file_and_number(ws):
+    (ws / "app").mkdir()
+    (ws / "app" / "main.py").write_text("import os\nTITLE = 'Ventas'\n", encoding="utf-8")
+    (ws / "app" / "list.html").write_text("<h1>{{ title }}</h1>\n<p>ventas del mes</p>\n", encoding="utf-8")
+    (ws / "logo.png").write_bytes(b"\x89PNG\x00ventas")
+    found = files.search("ventas", "ventas")
+    assert [(r["path"], r["line"]) for r in found["results"]] == [("app/list.html", 2), ("app/main.py", 2)]
+    assert found["files_not_searched"] == 1 and not found["more"]
+    assert [r["path"] for r in files.search("ventas", "Ventas", case_sensitive=True)["results"]] == ["app/main.py"]
+    assert files.search("ventas", r"<h1>.*</h1>", regex=True)["results"][0] == {
+        "path": "app/list.html", "line": 1, "text": "<h1>{{ title }}</h1>"}
+    assert [r["path"] for r in files.search("ventas", "ventas", folder="app")["results"]] == [
+        "app/list.html", "app/main.py"]
+
+
+def test_search_never_looks_in_git_dependencies_or_through_links(ws, tmp_path):
+    (ws / ".git" / "HEAD").write_text("aguja\n", encoding="utf-8")
+    (ws / "node_modules" / "x").mkdir(parents=True)
+    (ws / "node_modules" / "x" / "i.js").write_text("aguja\n", encoding="utf-8")
+    outside = tmp_path / "fuera"
+    outside.mkdir()
+    (outside / "secreto.txt").write_text("aguja\n", encoding="utf-8")
+    link(outside, ws / "atajo")
+    (ws / "ok.txt").write_text("una aguja\n", encoding="utf-8")
+    assert [r["path"] for r in files.search("ventas", "aguja")["results"]] == ["ok.txt"]
+    for folder in (".git", "../fuera", "atajo"):
+        with pytest.raises((PermissionError, ValueError)):
+            files.search("ventas", "aguja", folder=folder)
+
+
+def test_search_stops_at_its_limit_and_refuses_what_is_not_a_search(ws):
+    (ws / "many.txt").write_text("x\n" * (files.SEARCH_RESULTS + 5), encoding="utf-8")
+    found = files.search("ventas", "x")
+    assert len(found["results"]) == files.SEARCH_RESULTS and found["more"]
+    for wrong in ("", "a\nb", "x" * (files.SEARCH_PATTERN + 1)):
+        with pytest.raises(ValueError):
+            files.search("ventas", wrong)
+    with pytest.raises(ValueError, match="regular expression"):
+        files.search("ventas", "(", regex=True)
+    with pytest.raises(FileNotFoundError):
+        files.search("otro", "x")
