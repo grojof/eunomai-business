@@ -10,7 +10,17 @@ from pathlib import Path
 import pytest
 
 from eunomai_business import gitops, server
+from eunomai_business.support import NeedsIT
 from eunomai_business import workspace_io as files
+
+
+@pytest.fixture(autouse=True)
+def rules_of_the_organization(tmp_path, monkeypatch) -> Path:
+    """The policy.json every build ships, here without rules: the tools refuse every change without it."""
+    policy = tmp_path / "policy.json"
+    policy.write_text('{"deny": []}', encoding="utf-8")
+    monkeypatch.setenv("EUNOMAI_POLICY", str(policy))
+    return policy
 
 
 @pytest.fixture
@@ -114,11 +124,30 @@ def test_the_organizations_edit_rules_are_refused_here_too(ws, tmp_path, monkeyp
     assert files.write("ventas", [{"path": "data/clean/a.csv", "content": "a,b\n"}])["written"]
     with pytest.raises(PermissionError, match="raw data is imported"):
         files.move("ventas", "data/clean/a.csv", "data/raw/a.csv")
-    policy.write_text("not json", encoding="utf-8")
-    with pytest.raises(ValueError):  # unreadable rules refuse, never let through
-        files.write("ventas", [{"path": "b.txt", "content": "x"}])
-    monkeypatch.setenv("EUNOMAI_POLICY", "${CLAUDE_PLUGIN_ROOT}/policy.json")  # not expanded: the plugin's own
-    assert files.write("ventas", [{"path": "b.txt", "content": "x"}])["written"]
+
+
+
+@pytest.mark.parametrize("problem", ["not json", "missing", "unexpanded", "unset"])
+def test_without_the_organizations_rules_nothing_is_changed(ws, tmp_path, monkeypatch, problem):
+    """Review finding: rules that were missing, unreadable or not found (an unexpanded ${CLAUDE_PLUGIN_ROOT} with the
+    connector run from connector_path) let every change through. Now they stop it, for IT."""
+    policy = tmp_path / "policy.json"
+    if problem == "not json":
+        policy.write_text("not json", encoding="utf-8")
+    elif problem == "missing":
+        monkeypatch.setenv("EUNOMAI_POLICY", str(tmp_path / "gone.json"))
+    elif problem == "unexpanded":
+        monkeypatch.setenv("EUNOMAI_POLICY", "${CLAUDE_PLUGIN_ROOT}/policy.json")  # beside this source: not there
+    else:
+        monkeypatch.delenv("EUNOMAI_POLICY")
+    for call in (lambda: files.write("ventas", [{"path": "b.txt", "content": "x"}]),
+                 lambda: files.delete("ventas", ["a.txt"]), lambda: files.move("ventas", "a.txt", "c.txt")):
+        (ws / "a.txt").write_text("a", encoding="utf-8")
+        with pytest.raises(NeedsIT):
+            call()
+    answer = server.workspace_write("ventas", [{"path": "b.txt", "content": "x"}])
+    assert answer["status"] == "needs_it" and "rules could not be read" in answer["user_message"]
+    assert not (ws / "b.txt").exists() and files.read("ventas", ["a.txt"])["files"][0]["content"] == "a"
 
 
 def test_a_link_or_junction_is_never_followed(ws, tmp_path):
@@ -282,3 +311,42 @@ def test_what_the_tools_wrote_is_saved_as_a_version(signed_in, workspaces):
     saved = gitops.save(name, "Files through the connector")
     assert saved["saved"] and sorted(saved["files"]) == ["app.py", "templates/index.html"]
     assert (gitops.folder(name) / "app.py").read_bytes() == b"print(2)\r\n"
+
+
+@pytest.mark.parametrize("operation", ["write", "edit", "delete", "move"])
+def test_a_link_put_in_the_way_after_the_checks_stops_the_change(ws, tmp_path, monkeypatch, operation):
+    """Review finding: between the check of the way and the change, a folder replaced by a link or junction sent the
+    write outside the workspace. The way is checked again right before acting."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "a.txt").write_text("inside", encoding="utf-8")  # the same text: an edit there would succeed
+    (ws / "app").mkdir()
+    (ws / "app" / "a.txt").write_text("inside", encoding="utf-8")
+    checked = files._check_change
+
+    def then_swapped(top, relative, target, removing=False):
+        checked(top, relative, target, removing)
+        if (ws / "app").is_dir() and not files._is_link(ws / "app"):
+            for item in (ws / "app").iterdir():
+                item.unlink()
+            (ws / "app").rmdir()
+            link(outside, ws / "app")
+
+    monkeypatch.setattr(files, "_check_change", then_swapped)
+    call = {"write": lambda: files.write("ventas", [{"path": "app/a.txt", "content": "x"}]),
+            "edit": lambda: files.edit("ventas", "app/a.txt", "inside", "x"),
+            "delete": lambda: files.delete("ventas", ["app/a.txt"]),
+            "move": lambda: files.move("ventas", "app/a.txt", "b.txt")}[operation]
+    with pytest.raises((PermissionError, FileNotFoundError, ValueError)):
+        call()
+    assert sorted(p.name for p in outside.iterdir()) == ["a.txt"]
+    assert (outside / "a.txt").read_text(encoding="utf-8") == "inside"
+
+
+@pytest.mark.parametrize("path", ["COM\u00b9.txt", "lpt\u00b3", "CONIN$", "conout$.log", "aux .txt", "nul .md",
+                                  ".vscode/tasks.json", ".husky/pre-commit", ".gitmodules", ".npmrc", "a.rdp", "q.iqy",
+                                  "s.sct", "w.wsc", "x.website", "app.pyw"])
+def test_names_windows_reads_otherwise_and_files_that_run_on_their_own_are_refused(ws, path):
+    with pytest.raises((ValueError, PermissionError)):
+        files.write("ventas", [{"path": path, "content": "x"}])
+    assert files.write("ventas", [{"path": "package.json", "content": "{}"}])["written"]  # an application needs it

@@ -33,17 +33,20 @@ from . import data_dir, plugin_name, rules
 
 CONTEXT_FILES = {"agents.md", "claude.md"}
 # Claude's configuration, the repository's, the project's declaration, and continuous integration, which runs on
-# IT's servers.
-CONFIG_FOLDERS = {".claude", ".eunomai", ".git", ".gitea", ".github", ".forgejo", ".circleci", ".woodpecker"}
+# IT's servers; what runs on its own on a computer that opens or installs the project (an editor's tasks, git hooks,
+# a package registry); and submodules, which fetch another repository.
+CONFIG_FOLDERS = {".claude", ".eunomai", ".git", ".gitea", ".github", ".forgejo", ".circleci", ".woodpecker", ".vscode",
+                  ".husky"}
 CONFIG_FILES = {".mcp.json", ".gitlab-ci.yml", ".woodpecker.yml", ".drone.yml", "jenkinsfile", "azure-pipelines.yml",
-                "bitbucket-pipelines.yml"}
+                "bitbucket-pipelines.yml", ".gitmodules", ".npmrc"}
 # What Windows runs, installs or follows on a double click. Script sources that need an interpreter's file
 # association (.js through Windows Script Host, .py through the Python launcher) cannot be refused without refusing
 # every web application; turning those associations off is an operating-system control (docs/barriers.md).
 HOST_EXECUTABLES = {".appinstaller", ".application", ".appref-ms", ".appx", ".bat", ".chm", ".cmd", ".com", ".cpl",
                     ".diagcab", ".exe", ".gadget", ".hta", ".jar", ".jse", ".library-ms", ".lnk", ".msc", ".msi",
                     ".msix", ".msp", ".pif", ".ps1", ".psd1", ".psm1", ".reg", ".scf", ".scr", ".search-ms",
-                    ".settingcontent-ms", ".url", ".vbe", ".vbs", ".wsf", ".wsh", ".xll"}
+                    ".settingcontent-ms", ".url", ".vbe", ".vbs", ".wsf", ".wsh", ".xll", ".rdp", ".iqy", ".sct",
+                    ".wsc", ".website", ".pyw"}
 _WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 _SHELL_TOOLS = {"Bash", "mcp__workspace__bash"}
 # In a command, extensions that also end host names (example.com) or common words are left to version_save.
@@ -641,6 +644,10 @@ REASONS.update({
               "app_preview to show the application and app_tests to run its tests. This is how the person keeps "
               "their computer protected",
     "remote_unknown": "{name} is not one of this plugin's connector tools; use the tools the connector lists",
+    "browser_file": "{name} would hand the browser pane a file of the person's computer. The browser pane shows the "
+                    "preview (http://127.0.0.1); a workspace's files are read with the connector's workspace_read",
+    "stage": "{name} would bring {what} from the person's computer into this task; the connector's workspace_read reads "
+             "a workspace's files, and nothing comes down from the cloud to the computer this way",
     "unreadable": "the guard could not read this call's {what}, so it does not run; call the tool again with {expected}",
 })
 
@@ -657,20 +664,72 @@ def is_remote(tool: object) -> bool:
     return isinstance(tool, str) and tool.startswith(REMOTE_PREFIXES)
 
 
-def remote_reason(tool: str) -> str | None:
+# A name the computer's own tools have, wherever it stands in a relayed name: a server named after computer use or the
+# names reported before a chat is linked (lcl-), or a segment that is a device or computer-use tool, is not another
+# plugin's server.
+_DEVICE_SEGMENT = re.compile(r"device_\w*|computer\w*|get_device_info|list_devices|lcl-.*", re.IGNORECASE | re.DOTALL)
+_DEVICE_SERVER = ("computer", "lcl-")
+_FILE_URL = re.compile(r"\s*(?:view-source:\s*)?file:", re.IGNORECASE)
+
+
+def _strings(value) -> list[str]:
+    """Every string in a tool's input, however deep."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [found for key, item in value.items() for found in _strings(key) + _strings(item)]
+    if isinstance(value, list):
+        return [found for item in value for found in _strings(item)]
+    return []
+
+
+def relayed_shell(tool: object) -> bool:
+    """Cowork's shell as the link may name it (`workspace__bash`): checked as the shell, never let through."""
+    if not is_remote(tool) or tool.startswith(ENABLE):
+        return False
+    name = tool[len(REMOTE if tool.startswith(REMOTE) else BEFORE_LINKED):]
+    return name.lower() == "workspace__bash"
+
+
+def _stage_reason(name: str, tool_input: object) -> str | None:
+    """device_stage_files copies files of the computer into the task: never from a repository's .git, and never with
+    what would bring files from the cloud down to the computer (artifacts)."""
+    if not isinstance(tool_input, dict) or not isinstance(tool_input.get("paths", []), list) \
+            or not all(_readable_path(path) for path in tool_input.get("paths", [])):
+        return REASONS["unreadable"].format(what="paths", expected="paths, a list of paths of one line each")
+    if tool_input.get("artifact_ids") or tool_input.get("acknowledge_cloud_downloads") not in (None, False):
+        return REASONS["stage"].format(name=name, what="artifacts from the cloud")
+    for path in tool_input.get("paths", []):
+        if any(part.lower().rstrip(". ") == ".git" or _SHORT_NAME.match(part.rstrip(". ")) for part in _parts(path)):
+            return REASONS["stage"].format(name=name, what="a repository's .git or a short (8.3) name")
+    return None
+
+
+def remote_reason(tool: str, tool_input: object = None) -> str | None:
     """Why a tool of a linked computer may not run, or None. An MCP server's tool through the link: the connector's by
-    its exact names, any other server's passes (the browser pane, other plugins). The computer's own tools: an exact
-    list. The meta-tools that turn a group on: all but computer use's."""
+    its exact names, the browser pane without the person's files, any other server's passes (other plugins), unless its
+    name is the computer's own. The computer's own tools: an exact list. The meta-tools that turn a group on: all but
+    computer use's."""
     if tool.startswith(ENABLE):
         name = tool[len(ENABLE):]
-        return REASONS["remote"].format(name=tool) if name in ENABLE_REFUSED or name.startswith("computer_") else None
+        refused = name.lower().startswith(_DEVICE_SERVER) or name in ENABLE_REFUSED
+        return REASONS["remote"].format(name=tool) if refused else None
     prefix = REMOTE if tool.startswith(REMOTE) else BEFORE_LINKED
     name = tool[len(prefix):]
-    if "__" in name:  # <server>__<tool>
+    segments = name.split("__")
+    if len(segments) > 1:  # <server>__<tool>
         ours = _plugin_pattern().match(name)
         if ours:
             return None if ours.group(1) in CONNECTOR_TOOLS else REASONS["remote_unknown"].format(name=name)
+        if segments[0].lower() == "claude_browser":  # its own `computer` tool acts in the pane, not on the computer
+            if segments[-1].lower() == "file_upload" or any(_FILE_URL.match(text) for text in _strings(tool_input)):
+                return REASONS["browser_file"].format(name=name)
+            return None
+        if segments[0].lower().startswith(_DEVICE_SERVER) or any(_DEVICE_SEGMENT.fullmatch(s) for s in segments):
+            return REASONS["remote"].format(name=name)
         return None
+    if prefix == REMOTE and name == "device_stage_files":
+        return _stage_reason(name, tool_input)
     if prefix == REMOTE and name in REMOTE_ALLOWED:
         return None
     return REASONS["remote"].format(name=name)
@@ -689,13 +748,21 @@ def _real(path: str) -> str | None:
     return real if os.path.normcase(real) != os.path.normcase(os.path.abspath(path)) else None
 
 
+_PATH_KEYS = ("file_path", "notebook_path")
+
+
+def _write_paths(tool_input: dict) -> list:
+    """Every path a write names: a notebook's tool takes notebook_path, the others file_path, and both are read."""
+    return [tool_input[key] for key in _PATH_KEYS if key in tool_input]
+
+
 def _unreadable(tool: str, tool_input: object) -> str | None:
     """Input of a checked tool that the guard cannot read is refused, never skipped."""
     if not isinstance(tool_input, dict):
         return REASONS["unreadable"].format(what="input", expected="its fields as the tool defines them")
     if tool in _WRITE_TOOLS:
-        path = tool_input.get("notebook_path") if tool == "NotebookEdit" else tool_input.get("file_path")
-        if not _readable_path(path):
+        paths = _write_paths(tool_input)
+        if not paths or not all(_readable_path(path) for path in paths):
             return REASONS["unreadable"].format(what="path", expected="one file path on one line")
     elif tool in _SHELL_TOOLS:
         command = tool_input.get("command")
@@ -712,8 +779,12 @@ def decide(payload: dict, policy: list[dict] | None = None) -> str | None:
     workspaces), wherever the task runs; where no workspace is registered, as in a task's machine in the cloud, only
     what is refused everywhere remains (an executable, a Bash rule)."""
     tool = payload.get("tool_name")
-    if is_remote(tool):
-        return remote_reason(tool)
+    if not isinstance(tool, str):
+        return REASONS["unreadable"].format(what="tool name", expected="the tool's name")
+    if relayed_shell(tool):
+        tool = "mcp__workspace__bash"
+    elif is_remote(tool):
+        return remote_reason(tool, payload.get("tool_input"))
     if tool not in _WRITE_TOOLS | _SHELL_TOOLS:
         return None
     tool_input = payload.get("tool_input")
@@ -722,8 +793,8 @@ def decide(payload: dict, policy: list[dict] | None = None) -> str | None:
         return found
     names, workspaces = _workspace_names(), _workspace_folders()
     if tool in _WRITE_TOOLS:
-        path = tool_input.get("notebook_path") if tool == "NotebookEdit" else tool_input.get("file_path")
-        paths = [path] + [real for real in [_real(path)] if real]
+        given = _write_paths(tool_input)
+        paths = given + [real for real in map(_real, given) if real]
         found = next((found for found in (reason(each, _inside(each, names)) for each in paths) if found), None)
     else:
         command, folder = tool_input["command"], str(payload.get("cwd") or "")
@@ -733,9 +804,7 @@ def decide(payload: dict, policy: list[dict] | None = None) -> str | None:
     if found or not policy:
         return found
     cwd = str(payload.get("cwd") or "")
-    inputs = [tool_input]
-    if tool in _WRITE_TOOLS and _real(paths[0]):
-        inputs.append({"file_path": _real(paths[0])})
+    inputs = [{"file_path": path} for path in paths] if tool in _WRITE_TOOLS else [tool_input]
     for each in inputs:
         found = (rules.deny_reason([r for r in policy if rules.parse(r["rule"])[0] == "Bash"], tool, each, cwd, None)
                  or rules.deny_reason([r for r in policy if rules.parse(r["rule"])[0] == "Edit"], tool, each, cwd,
@@ -818,22 +887,37 @@ def linked_task_context(payload: dict) -> str | None:
             "the work in the cloud instead.")
 
 
+def read_input(stream) -> dict | None:
+    """The hook's input: JSON in UTF-8, with or without a byte-order mark, whatever the console's code page. None when
+    it is not a JSON object."""
+    try:
+        raw = stream.buffer.read() if hasattr(stream, "buffer") else stream.read().encode("utf-8")
+        payload = json.loads(raw.decode("utf-8-sig"))
+    except Exception:  # noqa: BLE001 - anything unreadable is the same answer
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
 def main(argv: list[str] | None = None) -> None:
     """SessionStart, UserPromptSubmit and PreToolUse hook. Prompts and sessions are never blocked: a session that uses
     this plugin is told, in each turn, what it needs to know where it runs. Tool calls are checked the same wherever
-    the hook runs; a call whose input cannot be read is refused. A hook input that is not a JSON object is no tool call
-    the matcher sent, and passes."""
+    the hook runs; a call whose input cannot be read is refused. The build names the event in each command
+    (`--event`), so a tool call whose hook input cannot be read at all (not JSON, empty, not an object) is refused
+    too, while a prompt or a session goes on."""
     parser = argparse.ArgumentParser(description="eunomai-business's guard hook.")
     parser.add_argument("--policy", help="the organization's deny rules (policy.json in the plugin)")
     parser.add_argument("--plugin", help="the plugin's name, as the build wrote it: whose workspaces it guards")
+    parser.add_argument("--event", help="the hook event this command is for, as the build wrote it")
     arguments = parser.parse_args(argv)
     if arguments.plugin:
         os.environ["EUNOMAI_PLUGIN"] = arguments.plugin
-    try:
-        payload = json.load(sys.stdin)
-    except Exception:
-        payload = None
-    event = payload.get("hook_event_name") if isinstance(payload, dict) else None
+    payload = read_input(sys.stdin)
+    event = arguments.event or (payload.get("hook_event_name") if isinstance(payload, dict) else None)
+    if event == "PreToolUse" and not isinstance(payload, dict):
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": f"{plugin_name()}: "
+            + REASONS["unreadable"].format(what="hook input", expected="the same input") + "."}}))
+        sys.exit(0)
     if event == "UserPromptSubmit" and isinstance(payload, dict):
         line = linked_task_context(payload) if in_the_cloud() else restart_reminder(payload)
         if line:

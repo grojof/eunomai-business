@@ -861,3 +861,124 @@ def test_in_a_session_of_this_plugin_each_message_carries_the_restart_line(monke
     assert "mcp__plugin_acme-apps_acme-apps__*" in line["additionalContext"]
     for path in (other, tmp_path / "missing.jsonl"):
         assert run_hook(monkeypatch, capsys, {"hook_event_name": "UserPromptSubmit", "transcript_path": str(path)}) is None
+
+
+@pytest.mark.parametrize("tool", [
+    "mcp__claude-device__lcl-abc__device_bash", "mcp__remote-devices__computer__left_click",
+    "mcp__remote-devices__computer-use__screenshot", "mcp__remote-devices__Computer__type",
+    "mcp__remote-devices__device_bash__x", "mcp__remote-devices__x__device_commit_files",
+    "mcp__remote-devices__tools__get_device_info", "mcp__remote-devices__lcl-files__write",
+    "enable__mcp__remote-devices__computer-use", "enable__mcp__remote-devices__Computer",
+    "enable__mcp__remote-devices__lcl-abc",
+])
+def test_a_relayed_name_that_is_the_computers_own_tool_is_refused(monkeypatch, capsys, tool):
+    """Review finding: any `<server>__<tool>` passed as another server's, so the computer's own tools under a server's
+    name, or computer use's, went through."""
+    in_a_linked_task(monkeypatch)
+    assert "without the connector" in denied(cloud_hook(monkeypatch, capsys, {
+        "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {}}))
+
+
+@pytest.mark.parametrize("tool", ["mcp__remote-devices__workspace__bash", "mcp__remote-devices__Workspace__Bash",
+                                  "mcp__claude-device__workspace__bash"])
+def test_cowork_s_shell_through_the_link_is_checked_as_the_shell(monkeypatch, capsys, tool):
+    monkeypatch.setattr(guard, "_workspace_names", lambda: {"ws"})
+    monkeypatch.setattr(guard, "_workspace_folders", lambda: ["C:/Users/p/eunomai-business-workspaces/ws"])
+    assert "double click" in denied(run_hook(monkeypatch, capsys, {"tool_name": tool,
+                                                                   "tool_input": {"command": "echo x > run.bat"}}))
+    assert "git from the sandbox shell" in denied(run_hook(monkeypatch, capsys, {
+        "tool_name": tool, "cwd": "/sessions/a/mnt/ws", "tool_input": {"command": "git commit -am x"}}))
+    assert run_hook(monkeypatch, capsys, {"tool_name": tool, "tool_input": {"command": "ls"}}) is None
+
+
+@pytest.mark.parametrize("tool_input, allowed", [
+    ({"paths": ["C:/Users/p/Documents/informe.xlsx"]}, True),
+    ({"paths": ["C:/Users/p/Documents/a.csv"], "acknowledge_cloud_downloads": False}, True),
+    ({"paths": ["C:/Users/p/ws/.git/config"]}, False), ({"paths": ["C:\\Users\\p\\ws\\.GIT\\config"]}, False),
+    ({"paths": ["C:/Users/p/ws/GIT~1/config"]}, False),
+    ({"paths": [], "artifact_ids": ["a1"]}, False), ({"paths": ["a.txt"], "acknowledge_cloud_downloads": True}, False),
+    ({"paths": "a.txt"}, False), ({"paths": ["a\nb"]}, False), ("x", False),
+])
+def test_staging_a_file_from_the_computer_never_reaches_a_repository_or_brings_files_down(monkeypatch, capsys, tool_input,
+                                                                                           allowed):
+    """Review finding: device_stage_files read a workspace's .git, and with artifacts may bring files from the cloud
+    down to the computer."""
+    in_a_linked_task(monkeypatch)
+    answer = cloud_hook(monkeypatch, capsys, {"hook_event_name": "PreToolUse",
+                                              "tool_name": "mcp__remote-devices__device_stage_files",
+                                              "tool_input": tool_input})
+    assert (answer is None) == allowed
+
+
+@pytest.mark.parametrize("tool, tool_input, allowed", [
+    ("Claude_Browser__navigate", {"url": "http://127.0.0.1:8000/"}, True),
+    ("Claude_Browser__preview_start", {"url": "http://localhost:5173"}, True),
+    ("Claude_Browser__computer", {"action": "left_click", "coordinate": [10, 10]}, True),
+    ("Claude_Browser__navigate", {"url": "file:///C:/Users/p/ws/.git/config"}, False),
+    ("Claude_Browser__navigate", {"url": "  FILE:///etc/passwd"}, False),
+    ("Claude_Browser__tabs_create", {"url": "view-source:file:///C:/x"}, False),
+    ("Claude_Browser__file_upload", {"paths": ["C:/Users/p/a.pdf"]}, False),
+    ("claude_browser__File_Upload", {}, False),
+])
+def test_the_browser_pane_shows_the_preview_but_never_a_file_of_the_computer(monkeypatch, capsys, tool, tool_input,
+                                                                             allowed):
+    in_a_linked_task(monkeypatch)
+    answer = cloud_hook(monkeypatch, capsys, {"hook_event_name": "PreToolUse",
+                                              "tool_name": f"mcp__remote-devices__{tool}", "tool_input": tool_input})
+    assert (answer is None) == allowed
+
+
+@pytest.mark.parametrize("stdin", ["not json", "", "[1, 2]", "null", '{"tool_name": "Write"'])
+def test_a_tool_call_whose_hook_input_cannot_be_read_is_refused(monkeypatch, capsys, stdin):
+    """Review finding: unreadable hook input passed. The build names the event in each command, so a tool call is
+    refused and a prompt or a session goes on."""
+    monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
+    with pytest.raises(SystemExit):
+        guard.main(["--plugin", "acme-apps", "--event", "PreToolUse"])
+    assert "could not read this call's hook input" in denied(json.loads(capsys.readouterr().out))
+    for event in ("SessionStart", "UserPromptSubmit"):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
+        with pytest.raises(SystemExit) as done:
+            guard.main(["--plugin", "acme-apps", "--event", event])
+        assert done.value.code == 0 and capsys.readouterr().out == ""
+
+
+def test_a_byte_order_mark_and_utf8_on_any_code_page_are_read(monkeypatch, capsys, tmp_path):
+    class Bytes:
+        def __init__(self, data):
+            self.buffer = io.BytesIO(data)
+
+    monkeypatch.setattr(guard, "_workspace_names", lambda: {"ventas"})
+    payload = {"tool_name": "Write", "tool_input": {"file_path": "/sessions/a/mnt/ventas/señal/AGENTS.md"}}
+    monkeypatch.setattr(sys, "stdin", Bytes(b"\xef\xbb\xbf" + json.dumps(payload, ensure_ascii=False).encode()))
+    with pytest.raises(SystemExit):
+        guard.main(["--event", "PreToolUse"])
+    assert "kept by IT" in denied(json.loads(capsys.readouterr().out))
+    assert "tool name" in guard.decide({"tool_name": ["Write"], "tool_input": {}})
+
+
+@pytest.mark.parametrize("tool_input", [
+    {"notebook_path": "/tmp/ok.ipynb", "file_path": "/sessions/s/mnt/ws/CLAUDE.md"},
+    {"notebook_path": "/tmp/ok.ipynb", "file_path": "/tmp/x.exe"},
+    {"file_path": "/tmp/ok.py", "notebook_path": "/sessions/s/mnt/ws/.github/n.ipynb"},
+])
+def test_every_path_field_of_a_write_is_checked(monkeypatch, capsys, tool_input):
+    """Review finding: a NotebookEdit with a file_path beside its notebook_path had only notebook_path checked."""
+    monkeypatch.setattr(guard, "_workspace_names", lambda: {"ws"})
+    assert denied(run_hook(monkeypatch, capsys, {"tool_name": "NotebookEdit", "tool_input": tool_input}))
+
+
+def test_the_organizations_edit_rules_read_every_path_field():
+    from eunomai_business import rules
+    rule = [{"rule": "Edit(/data/raw/**)", "reason": "raw"}]
+    tool_input = {"file_path": "/tmp/ok.py", "notebook_path": "C:/w/ventas/data/raw/n.ipynb"}
+    assert rules.deny_reason(rule, "NotebookEdit", tool_input, "", ["C:/w/ventas"]) == "raw (data/raw/n.ipynb)"
+
+
+@pytest.mark.parametrize("path, kind", [
+    (".vscode/tasks.json", "config"), (".husky/pre-commit", "config"), (".gitmodules", "config"), (".npmrc", "config"),
+    ("a.rdp", "executable"), ("q.iqy", "executable"), ("s.sct", "executable"), ("w.wsc", "executable"),
+    ("x.website", "executable"), ("app.pyw", "executable"), ("package.json", None), ("node_modules/x/a.js", None),
+])
+def test_what_runs_on_its_own_when_a_project_is_opened_is_protected(path, kind):
+    assert guard.kind(path) == kind

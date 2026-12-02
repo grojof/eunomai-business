@@ -27,8 +27,8 @@ def test_without_diagnostics_only_the_guard_and_no_validation_skills(tmp_path):
     hooks = json.loads((tmp_path / "eunomai-business" / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
     assert list(hooks) == ["SessionStart", "UserPromptSubmit", "PreToolUse"]  # the guard alone, on three events
     assert all(len(entries) == 1 for entries in hooks.values())
-    guard_command = 'eunomai-business-guard --plugin eunomai-business --policy "${CLAUDE_PLUGIN_ROOT}/policy.json"'
-    assert all(e[0]["hooks"][0]["command"].endswith(guard_command) for e in hooks.values())
+    guard_command = 'eunomai-business-guard --plugin eunomai-business --event {} --policy "${{CLAUDE_PLUGIN_ROOT}}/policy.json"'
+    assert all(e[0]["hooks"][0]["command"].endswith(guard_command.format(event)) for event, e in hooks.items())
     assert all('"${CLAUDE_PLUGIN_ROOT}/connector/start.py" eunomai-business eunomai-business-guard' in
                e[0]["hooks"][0]["command"] and "--project" not in e[0]["hooks"][0]["command"] for e in hooks.values())
     guard = hooks["PreToolUse"][0]
@@ -295,7 +295,8 @@ def test_an_organization_names_its_plugin_everywhere_the_plugin_is_named(tmp_pat
     assert server["acme-apps"]["env"]["EUNOMAI_PLUGIN"] == "acme-apps"
     assert server["acme-apps"]["env"]["EUNOMAI_WORKSPACES_ROOT"] == "~/acme-apps-workspaces"
     hooks = json.loads((folder / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-    assert all('--plugin acme-apps --policy' in entries[0]["hooks"][0]["command"] for entries in hooks.values())
+    assert all(f'--plugin acme-apps --event {event} --policy' in entries[0]["hooks"][0]["command"]
+               for event, entries in hooks.items())
     skills = {path: path.read_text(encoding="utf-8") for path in (folder / "skills").rglob("*.md")}
     assert not [path for path, text in skills.items() if "{{" in text or "eunomai-business" in text]
     specialist = skills[folder / "skills" / "specialist" / "SKILL.md"]
@@ -368,3 +369,19 @@ def test_the_connectors_workspace_tools_read_the_rules_the_guard_reads(tmp_path)
     assert mcp["env"]["EUNOMAI_POLICY"] == "${CLAUDE_PLUGIN_ROOT}/policy.json"
     module = plugin / "connector" / "src" / "eunomai_business" / "workspace_io.py"
     assert (module.resolve().parents[3] / "policy.json").is_file()
+
+
+def test_the_hooks_run_from_the_plugin_even_when_the_connector_runs_from_a_folder(tmp_path):
+    """Review finding: with connector_source "path" the hooks named a folder of IT's computer, which does not exist in
+    the cloud machine, and the tool-call hook would block Claude's own tools in every chat."""
+    build.build(dict(EXAMPLE, diagnostics=True, connector_source="path", connector_path=str(ROOT / "connector")), tmp_path)
+    plugin = tmp_path / "eunomai-business"
+    hooks = json.loads((plugin / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    commands = [h["command"] for entries in hooks.values() for e in entries for h in e["hooks"]]
+    assert commands and all('"${CLAUDE_PLUGIN_ROOT}/connector/start.py"' in command for command in commands)
+    assert (plugin / "connector" / "start.py").is_file() and (plugin / "connector" / "src" / "eunomai_business" /
+                                                              "guard.py").is_file()
+    mcp = json.loads((plugin / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["eunomai-business"]
+    assert mcp["args"][-3].endswith("connector/start.py") and not mcp["args"][-3].startswith("${CLAUDE_PLUGIN_ROOT}")
+    events = {event: entries[0]["hooks"][0]["command"] for event, entries in hooks.items()}
+    assert all(f"--event {event}" in events[event] for event in ("SessionStart", "UserPromptSubmit", "PreToolUse"))

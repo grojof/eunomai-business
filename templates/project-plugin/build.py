@@ -126,7 +126,8 @@ def build(cfg: dict, out_dir: Path) -> Path:
     (out / "project.json").write_text(json.dumps(project, indent=2, ensure_ascii=False) + "\n", encoding="utf-8",
                                       newline="\n")
     uv = str(cfg.get("uv") or "uv")  # a command name (validate): a bare command works in every shell
-    values = {"NAME": name, "DISPLAY_NAME": cfg["display_name"], "UV": uv, "PYTHON": server_python(), "UV_COMMAND": uv}
+    values = {"NAME": name, "DISPLAY_NAME": cfg["display_name"], "UV": uv, "PYTHON": server_python(), "UV_COMMAND": uv,
+              "BASE": cfg.get("base_plugin", DEFAULT_BASE)}  # its connector's file tools reach this project's workspaces
     for template in out.rglob("*.template"):
         text = _substitute(template.read_text(encoding="utf-8"), values, template.name.endswith(".json.template"))
         template.with_suffix("").write_text(text, encoding="utf-8", newline="\n")  # LF on every OS

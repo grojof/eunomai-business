@@ -276,8 +276,11 @@ def build(cfg: dict, out_dir: Path) -> Path:
         for skill in (out / "skills").glob("validate-*"):
             shutil.rmtree(skill)
 
+    # The hooks always run from the plugin's own copy: they run in Anthropic's cloud machine too, where a path of this
+    # computer does not exist, and a tool-call hook that cannot start blocks Claude's own tools in every chat. Only the
+    # connector itself may run from `connector_path` (development).
+    shutil.copytree(CONNECTOR_SRC, out / "connector", ignore=IGNORE)
     if cfg.get("connector_source", "bundled") == "bundled":
-        shutil.copytree(CONNECTOR_SRC, out / "connector", ignore=IGNORE)
         connector = "${CLAUDE_PLUGIN_ROOT}/connector"
     else:
         connector = Path(cfg["connector_path"]).resolve().as_posix()

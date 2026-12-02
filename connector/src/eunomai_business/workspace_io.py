@@ -21,6 +21,7 @@ import stat
 from pathlib import Path
 
 from . import gitops, guard, rules
+from .support import NeedsIT
 
 FILE_BYTES = 512 * 1024
 """Bytes of one file written or edited."""
@@ -92,14 +93,26 @@ def _repository(relative: str) -> bool:
     return any(name.lower().rstrip(". ") == ".git" or guard._SHORT_NAME.match(name) for name in relative.split("/"))
 
 
-def _edit_rules() -> list[dict]:
-    """The organization's `Edit` rules, as the build packaged them for the guard (policy.json in the plugin)."""
+def policy_file() -> str:
+    """Where the organization's rules are: policy.json in the plugin, which every build writes. The connector's
+    environment names it; when Claude did not expand ${CLAUDE_PLUGIN_ROOT} there, beside the bundled connector."""
     path = os.environ.get("EUNOMAI_POLICY", "")
-    if not path or "${" in path:  # not given, or Claude did not expand ${CLAUDE_PLUGIN_ROOT}: the plugin holds it
+    if not path or "${" in path:
         path = str(Path(__file__).resolve().parents[3] / "policy.json")
-    if not os.path.isfile(path):
-        return []
-    return [rule for rule in guard.load_policy(path) if rules.parse(rule["rule"])[0] == "Edit"]
+    return path
+
+
+def _edit_rules() -> list[dict]:
+    """The organization's `Edit` rules, as the build packaged them for the guard. Rules that cannot be read, or are not
+    there, stop every change: a damaged plugin never lets through what IT protects."""
+    path = policy_file()
+    try:
+        policy = guard.load_policy(path)
+    except (OSError, ValueError) as exc:
+        raise NeedsIT("No file was changed: this plugin's rules could not be read. Your work is safe on this computer; "
+                      "IT can look at it.", "the organization's rules (policy.json) could not be read",
+                      {"Path": path, "Error": f"{type(exc).__name__}: {exc}"[:300]}) from exc
+    return [rule for rule in policy if rules.parse(rule["rule"])[0] == "Edit"]
 
 
 def _check_change(top: Path, relative: str, target: Path, removing: bool = False) -> None:
@@ -171,15 +184,26 @@ def _encode(text: object) -> bytes:
         raise ValueError("content is not valid text (a lone surrogate)") from None
 
 
-def _write(target: Path, data: bytes, mode: int | None) -> None:
+def _still_inside(top: Path, relative: str, place: Path | None = None) -> None:
+    """The way checked again right before acting, and where the file really is: a link put in its way after the
+    checks (by the person, or by a program on the computer) stops the change."""
+    _place(top, relative)
+    if place is not None and not Path(os.path.realpath(place)).is_relative_to(top):
+        raise PermissionError(f"{relative}: it leads outside the workspace now")
+
+
+def _write(top: Path, relative: str, target: Path, data: bytes, mode: int | None) -> None:
     """Replace or create the file at once, through a temporary file beside it: a preview reloading never reads half."""
+    _still_inside(top, relative)
     target.parent.mkdir(parents=True, exist_ok=True)
+    _still_inside(top, relative, target.parent)
     temporary = target.with_name(f".{target.name}.{os.getpid()}.connector-tmp")
     try:
         with open(temporary, "xb") as handle:
             handle.write(data)
         if mode is not None:
             os.chmod(temporary, mode)
+        _still_inside(top, relative, temporary)
         os.replace(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
@@ -290,7 +314,7 @@ def write(workspace: str, files: list[dict]) -> dict:
         planned.append((relative, target, data, mode, status))
     for relative, target, data, mode, status in planned:
         if status != "unchanged":
-            _write(target, data, mode)
+            _write(top, relative, target, data, mode)
     return {"workspace": workspace,
             "written": [{"path": relative, "status": status, "bytes": len(data)}
                         for relative, _, data, _, status in planned]}
@@ -326,7 +350,7 @@ def edit(workspace: str, path: str, old_text: str, new_text: str, replace_all: b
     data = _as_the_file_had(shown.replace(old_text, new_text), endings, bom)
     if len(data) > FILE_BYTES:
         raise ValueError(f"{relative}: at most {FILE_BYTES} bytes in one file")
-    _write(target, data, stat.S_IMODE(info.st_mode))
+    _write(top, relative, target, data, stat.S_IMODE(info.st_mode))
     return {"workspace": workspace, "path": relative, "replaced": count, "bytes": len(data)}
 
 
@@ -343,7 +367,8 @@ def delete(workspace: str, paths: list[str]) -> dict:
             raise FileNotFoundError(f"{relative} is not in {workspace}")
         _single(target, relative)
         planned.append((relative, target))
-    for _, target in planned:
+    for relative, target in planned:
+        _still_inside(top, relative, target)
         target.unlink()
     return {"workspace": workspace, "deleted": [relative for relative, _ in planned]}
 
@@ -363,6 +388,9 @@ def move(workspace: str, source: str, destination: str) -> dict:
         same = os.path.normcase(str(origin_place)) == os.path.normcase(str(target_place))
         if not same:  # a change of case only, on Windows, is a rename of the same file
             raise FileExistsError(f"{target} already exists; delete it first or choose another name")
+    _still_inside(top, target)
     target_place.parent.mkdir(parents=True, exist_ok=True)
+    _still_inside(top, origin, origin_place)
+    _still_inside(top, target, target_place.parent)
     os.rename(origin_place, target_place)
     return {"workspace": workspace, "moved": {"from": origin, "to": target}}

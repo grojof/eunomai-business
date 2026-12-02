@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "^(Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__workspace__bash)$|^mcp__(plugin_{{NAME}}_)?{{NAME}}__",
+        "matcher": "^(Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__workspace__bash)$|^mcp__(plugin_{{NAME}}_)?{{NAME}}__|^mcp__(remote-devices__)?(plugin_{{BASE}}_)?{{BASE}}__workspace_(write|edit|delete|move)$",
         "hooks": [
           {
             "type": "command",

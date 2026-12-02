@@ -66,6 +66,9 @@ def test_the_plugin_depends_on_eunomai_business_and_carries_no_tests(tmp_path):
         hooks = json.loads(built.read("hooks/hooks.json"))
         command = hooks["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         assert command.startswith("uv -q run --no-project ") and "server/hook.py" in command
+        # the base plugin's file tools, by its name, reach the project's rules
+        assert "(plugin_eunomai-business_)?eunomai-business__workspace_(write|edit|delete|move)$" in hooks["hooks"][
+            "PreToolUse"][0]["matcher"]
         python = (HERE / "server" / ".python-version").read_text(encoding="utf-8").strip()
         # the hook uses the standard library only: any Python 3.10 or later, never a download in a task in the cloud
         assert '--python-preference managed --python ">=3.10" ' in command and "--managed-python" not in command

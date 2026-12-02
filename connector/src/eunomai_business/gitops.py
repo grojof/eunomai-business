@@ -76,7 +76,10 @@ def root() -> Path:
     return path
 
 
-_WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$", re.IGNORECASE)
+# Device names, with the superscript digits Windows also reads as COM and LPT ports, and the console's; spaces before
+# the extension do not make another name ("aux .txt" is AUX).
+_WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3]|conin\$|conout\$) *(\..*)?$",
+                               re.IGNORECASE)
 # Characters Windows does not allow in names, and names it silently trims (a trailing dot or space).
 _WINDOWS_BAD = re.compile(r'[<>:"|?*\\\x00-\x1f]|[. ]$')
 
