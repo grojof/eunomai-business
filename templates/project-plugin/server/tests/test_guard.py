@@ -97,12 +97,13 @@ def test_the_hook_only_ever_denies(monkeypatch, capsys, tmp_path, config):
         assert run_hook(monkeypatch, capsys, tmp_path, config, payload) is None
 
 
-def test_a_task_in_the_cloud_is_refused_whatever_it_does(monkeypatch, capsys, tmp_path, config):
+def test_in_the_cloud_the_hook_leaves_the_linked_computer_to_eunomai_business(monkeypatch, capsys, tmp_path, config):
+    """A task in the cloud (the unified Claude experience) is no longer refused: Claude's own tools act on the cloud
+    machine, and eunomai-business's guard checks the linked computer's tools in every workspace (decision 20)."""
     monkeypatch.setenv("CLAUDE_CODE_REMOTE", "true")
-    for payload in (write("/sessions/x/mnt/Ventas/app.py"), {"tool_name": "mcp__plugin_example_example__ask"}):
-        reason = run_hook(monkeypatch, capsys, tmp_path, config, payload)["hookSpecificOutput"]
-        assert "in the cloud" in reason["permissionDecisionReason"]
-    assert guard.decide(write("/sessions/x/mnt/Ventas/app.py"), dict(config, deny=[])) is not None
+    for payload in (write("/sessions/x/mnt/Ventas/data/raw/a.csv"), {"tool_name": "mcp__plugin_example_example__ask"},
+                    {"tool_name": "mcp__remote-devices__device_bash", "tool_input": {"command": "ls"}}, "not json"):
+        assert run_hook(monkeypatch, capsys, tmp_path, config, payload) is None
 
 
 def test_the_hook_covers_the_projects_tools_and_nothing_else():

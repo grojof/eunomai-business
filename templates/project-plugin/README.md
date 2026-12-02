@@ -57,7 +57,7 @@ From decision 10, checked by IT before every publish:
 
 | Part | How | Why |
 |---|---|---|
-| The server | Runs on the user's computer, started by IT's uv with its own Python | It reaches internal servers without putting them on the internet. A Cowork task in the cloud has no local servers: its hook refuses the task's tool calls, and eunomai-business refuses the task |
+| The server | Runs on the user's computer, started by Claude Desktop with IT's uv and its own Python | It reaches internal servers without putting them on the internet. A task in the cloud (the unified Claude experience) reaches it through the linked computer, with Claude Desktop open; there the hook decides nothing, since only the computer knows where the project's workspaces are, and eunomai-business's guard checks the linked computer's tools in every workspace ([decision 20](../../docs/decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)). The project's own deny rules do not reach those tools yet |
 | Real changes | A tool prepares and checks a change in the workspace; the user saves it as a version; IT reviews it | No credentials to databases or deployments on users' computers |
 | The project's workspaces | Those eunomai-business registered as cloned from the project's repositories (its register, out of the sandbox's reach) | Never `.git/config`, which the sandbox can rewrite |
 | The hook | The project's `deny` rules, in Claude Code's permission syntax: `Edit(<path>)` for the file tools always and the sandbox shell best effort, `Bash(<command>)` for commands run in the project's workspaces ([hooks and rules](../../docs/hooks.md)) | Rules prevent mistakes; the permissions are the git server's |

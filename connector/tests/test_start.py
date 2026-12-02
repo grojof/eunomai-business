@@ -1,6 +1,7 @@
 """connector/start.py: the connector's environment outside the plugin's folder, so Windows lets the folder go."""
 
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -132,3 +133,34 @@ def test_a_set_environment_folder_is_used_instead(data, tmp_path, monkeypatch):
     monkeypatch.setenv(start.OVERRIDE, str(tmp_path / "shared"))
     assert start.main(["acme-apps", "python", "-c", "pass"]) == 0
     assert seen["env"]["UV_PROJECT_ENVIRONMENT"] == str(tmp_path / "shared")
+
+
+def test_uv_runs_quiet_so_nothing_of_its_own_comes_before_a_hooks_reason():
+    """A warning of uv's on standard error was shown instead of the guard's reason in a task in the cloud."""
+    assert start.command("eunomai-business-guard", [])[1:3] == ["-q", "run"]
+
+
+def cloud(tmp_path, program: str, payload: dict) -> subprocess.CompletedProcess:
+    """start.py as a hook runs it in a task in the cloud: without site-packages and with no uv to start anything."""
+    env = dict(os.environ, CLAUDE_CODE_REMOTE="true", UV=str(tmp_path / "no-uv.exe"), LOCALAPPDATA=str(tmp_path))
+    env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
+    arguments = ["--plugin", "acme-apps"] + (["--workspaces-folder", "acme-apps-workspaces"]
+                                             if program == "eunomai-business-guard" else [])
+    return subprocess.run([sys.executable, "-I", "-S", str(CONNECTOR / "start.py"), "acme-apps", program, *arguments],
+                          input=json.dumps(payload), capture_output=True, text=True, env=env, timeout=60)
+
+
+def test_in_the_cloud_the_hooks_run_from_the_source_with_the_standard_library_alone(tmp_path):
+    """The hooks run in every chat of the unified experience, on a machine that starts empty: installing the
+    connector's packages there for each would be slow, and a failure would block every tool the guard covers."""
+    denied = cloud(tmp_path, "eunomai-business-guard", {
+        "hook_event_name": "PreToolUse", "tool_name": "mcp__remote-devices__device_bash",
+        "tool_input": {"command": "echo x > C:/Users/p/acme-apps-workspaces/ventas/AGENTS.md"}})
+    assert denied.returncode == 0 and denied.stderr == ""
+    assert "kept by IT" in json.loads(denied.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+    passed = cloud(tmp_path, "eunomai-business-guard", {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                                        "tool_input": {"command": "git init"}})
+    assert (passed.returncode, passed.stdout, passed.stderr) == (0, "", "")
+    told = cloud(tmp_path, "eunomai-business-hook", {"hook_event_name": "SessionStart"})
+    assert told.returncode == 0 and "SessionStart hook ran" in told.stdout and "CLAUDE_CODE_REMOTE=true" in told.stdout
+    assert not (tmp_path / "acme-apps" / "environments").exists()  # no environment was made

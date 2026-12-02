@@ -19,11 +19,10 @@ from . import project, rules
 _SHORT_NAME = re.compile(r"^[^~]{1,6}~[0-9]+(\.[^.]{0,3})?$")
 _SHORT_NAME_REASON = "short (8.3) names are not used in this project's workspaces; use the full name"
 
-# The project's server and its internal systems are on the user's computer and its network, which a Cowork task in
-# the cloud cannot reach: such a task is refused outright (CLAUDE_CODE_REMOTE is set in cloud sessions).
-CLOUD = ("this Cowork task runs in the cloud, and this project only works with tasks on the user's computer. Ask "
-         "the user to start a new task on this computer; if Cowork offers no way to, IT has to turn off running "
-         "tasks in the cloud for the organization")
+# A task in the cloud (the unified Claude experience) reaches the project's server on the user's computer through the
+# linked computer, and Claude's own tools there act on the cloud machine, not on a workspace. Where the project's
+# workspaces are is known only on the computer, so in the cloud this hook decides nothing: eunomai-business's guard
+# checks the linked computer's tools in every workspace (docs/decisions.md, decision 20).
 
 
 def in_the_cloud() -> bool:
@@ -34,7 +33,7 @@ def in_the_cloud() -> bool:
 def decide(payload: dict, config: dict) -> str | None:
     """Why the call may not run, or None."""
     if in_the_cloud():
-        return CLOUD
+        return None
     deny = config.get("deny") or []
     tool = payload.get("tool_name")
     tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
@@ -73,7 +72,7 @@ def main(argv: list[str] | None = None) -> None:
     except Exception:
         payload = None
     if not isinstance(payload, dict):
-        payload = {} if in_the_cloud() else None
+        payload = None
     found = decide(payload, config) if payload is not None else None
     if found:
         print(json.dumps({"hookSpecificOutput": {

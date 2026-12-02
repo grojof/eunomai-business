@@ -27,12 +27,14 @@ def test_without_diagnostics_only_the_guard_and_no_validation_skills(tmp_path):
     hooks = json.loads((tmp_path / "eunomai-business" / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
     assert list(hooks) == ["SessionStart", "UserPromptSubmit", "PreToolUse"]  # the guard alone, on three events
     assert all(len(entries) == 1 for entries in hooks.values())
-    guard_command = 'eunomai-business-guard --plugin eunomai-business --policy "${CLAUDE_PLUGIN_ROOT}/policy.json"'
+    guard_command = ('eunomai-business-guard --plugin eunomai-business --workspaces-folder "eunomai-business-workspaces" '
+                     '--policy "${CLAUDE_PLUGIN_ROOT}/policy.json"')
     assert all(e[0]["hooks"][0]["command"].endswith(guard_command) for e in hooks.values())
     assert all('"${CLAUDE_PLUGIN_ROOT}/connector/start.py" eunomai-business eunomai-business-guard' in
                e[0]["hooks"][0]["command"] and "--project" not in e[0]["hooks"][0]["command"] for e in hooks.values())
     guard = hooks["PreToolUse"][0]
     assert "Write" in guard["matcher"] and "mcp__workspace__bash" in guard["matcher"]
+    assert "^mcp__remote-devices__device_" in guard["matcher"]  # the linked computer's tools, in a task in the cloud
     assert guard["hooks"][0]["onFailure"] == "block"  # a guard that cannot run stops the write
     assert not any(n.startswith("skills/validate-") for n in names)
     assert "skills/specialist/SKILL.md" in names and "skills/specialist-specify/SKILL.md" in names
@@ -41,13 +43,15 @@ def test_without_diagnostics_only_the_guard_and_no_validation_skills(tmp_path):
     mcp = json.loads((tmp_path / "eunomai-business" / ".mcp.json").read_text(encoding="utf-8"))
     assert mcp["mcpServers"]["eunomai-business"]["env"]["EUNOMAI_DIAGNOSTICS"] == "0"
     args = mcp["mcpServers"]["eunomai-business"]["args"]
-    assert args[:2] == ["run", "--no-project"] and "--no-config" in args and "--system-certs" in args
+    # quiet: a warning of uv's on standard error hid the guard's reason in the cloud
+    assert args[:3] == ["-q", "run", "--no-project"] and "--no-config" in args and "--system-certs" in args
     assert "--managed-python" in args  # uv's own Python, never whatever the computer has
     assert "alwaysLoad" not in mcp["mcpServers"]["eunomai-business"]  # an organization's choice, off by default
     python = (ROOT / "connector" / ".python-version").read_text(encoding="utf-8").split()[0]
     assert args[args.index("--python") + 1] == python  # one place for the connector's Python (decision 17)
     commands = [h["command"] for e in hooks.values() for h in e[0]["hooks"]]
     assert all(f"--managed-python --python {python} " in command for command in commands)
+    assert all(command.startswith("uv -q run --no-project ") for command in commands)
     assert args[-3:] == ["${CLAUDE_PLUGIN_ROOT}/connector/start.py", "eunomai-business", "eunomai-business"]
     assert "connector/start.py" in names and "connector/.python-version" in names
     assert "connector/uv.lock" in names and "connector/sbom.cdx.json" in names
@@ -62,13 +66,15 @@ def hook_command(cfg: dict, tmp_path) -> str:
 
 
 def test_hook_command_is_bare_so_every_shell_runs_it(tmp_path):
-    assert hook_command(dict(EXAMPLE, diagnostics=True), tmp_path).startswith("uv run --no-project ")
+    assert hook_command(dict(EXAMPLE, diagnostics=True), tmp_path).startswith("uv -q run --no-project ")
+    hooks = json.loads((tmp_path / "eunomai-business" / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    assert all(h["command"].startswith("uv -q run ") for entries in hooks.values() for e in entries for h in e["hooks"])
     assert (tmp_path / "eunomai-business" / "skills" / "validate-setup" / "SKILL.md").exists()
 
 
 def test_a_uv_path_with_spaces_is_quoted(tmp_path):
     cfg = dict(EXAMPLE, diagnostics=True, uv=r"C:\Users\Some One\.local\bin\uv.exe")
-    assert hook_command(cfg, tmp_path).startswith('"C:/Users/Some One/.local/bin/uv.exe" run --no-project ')
+    assert hook_command(cfg, tmp_path).startswith('"C:/Users/Some One/.local/bin/uv.exe" -q run --no-project ')
 
 
 def test_built_text_files_use_lf(tmp_path):
@@ -271,17 +277,29 @@ def test_an_organization_names_its_plugin_everywhere_the_plugin_is_named(tmp_pat
     assert server["acme-apps"]["env"]["EUNOMAI_PLUGIN"] == "acme-apps"
     assert server["acme-apps"]["env"]["EUNOMAI_WORKSPACES_ROOT"] == "~/acme-apps-workspaces"
     hooks = json.loads((folder / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-    assert all("--plugin acme-apps --policy" in entries[0]["hooks"][0]["command"] for entries in hooks.values())
+    assert all('--plugin acme-apps --workspaces-folder "acme-apps-workspaces" --policy' in entries[0]["hooks"][0]["command"]
+               for entries in hooks.values())
     skills = {path: path.read_text(encoding="utf-8") for path in (folder / "skills").rglob("*.md")}
     assert not [path for path, text in skills.items() if "{{" in text or "eunomai-business" in text]
     specialist = skills[folder / "skills" / "specialist" / "SKILL.md"]
-    assert "`mcp__plugin_acme-apps_acme-apps__<tool>`" in specialist and "`acme-apps:specialist-<stage>`" in specialist
+    assert "`acme-apps__<tool>`" in specialist and "`acme-apps:specialist-<stage>`" in specialist
 
 
 def test_a_set_workspaces_root_is_kept_whatever_the_name(tmp_path):
     folder = built(tmp_path, "acme-web", workspaces_root="D:/projects/web")
     server = json.loads((folder / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["acme-web"]
     assert server["env"]["EUNOMAI_WORKSPACES_ROOT"] == "D:/projects/web"
+    hooks = json.loads((folder / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    assert all('--workspaces-folder "web"' in entries[0]["hooks"][0]["command"] for entries in hooks.values())
+
+
+@pytest.mark.parametrize("root, fine", [("D:/projects/web", True), ("%USERPROFILE%\\Mis aplicaciones", True),
+                                        ("~/apps-workspaces/", True), ("%USERPROFILE%", False), ("~", False),
+                                        ("D:/apps/$HOME", False), ('D:/apps/"x"', False)])
+def test_the_workspaces_folder_ends_in_a_name_a_task_in_the_cloud_can_know(root, fine):
+    """The guard in a task in the cloud knows a workspace by that name, which goes into its command."""
+    errors = [error for error in build.validate(dict(EXAMPLE, workspaces_root=root)) if "workspaces_root" in error]
+    assert (errors == []) is fine
 
 
 @pytest.mark.parametrize("name", ["Acme", "acme apps", "acme_apps", "-acme", "a" * 41, "acme/apps", "acme.apps", ""])

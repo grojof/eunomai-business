@@ -86,25 +86,158 @@ def test_the_hook_lets_everything_else_through(monkeypatch, capsys, payload):
     assert run_hook(monkeypatch, capsys, payload) is None
 
 
-@pytest.mark.parametrize("payload", [
-    {"tool_name": "Write", "tool_input": {"file_path": "/mnt/ws/app/main.py"}},
-    {"tool_name": "mcp__workspace__bash", "tool_input": {"command": "ls"}},
-    {"tool_name": "mcp__plugin_eunomai-business_eunomai-business__workspace_status", "tool_input": {}},
-])
-def test_a_task_in_the_cloud_is_refused_whatever_it_does(monkeypatch, capsys, payload):
-    monkeypatch.setattr(guard, "_workspace_names", lambda: {"ws"})
+def in_a_linked_task(monkeypatch, plugin: str = "acme-apps") -> None:
+    """A task in the cloud of the unified Claude experience, with the guard's arguments as the build writes them."""
     monkeypatch.setenv("CLAUDE_CODE_REMOTE", "true")
-    decision = run_hook(monkeypatch, capsys, payload)["hookSpecificOutput"]
-    assert decision["permissionDecision"] == "deny" and "in the cloud" in decision["permissionDecisionReason"]
+    monkeypatch.setenv("EUNOMAI_PLUGIN", plugin)
+    monkeypatch.setenv("EUNOMAI_WORKSPACES_FOLDER", f"{plugin}-workspaces")
 
 
-@pytest.mark.parametrize("event, key", [("UserPromptSubmit", "decision"), ("SessionStart", "hookSpecificOutput")])
-def test_in_the_cloud_the_prompt_is_blocked_and_the_session_told(monkeypatch, capsys, event, key):
+def cloud_hook(monkeypatch, capsys, payload, policy: Path | None = None) -> dict | None:
+    monkeypatch.setattr(sys, "stdin", io.StringIO(payload if isinstance(payload, str) else json.dumps(payload)))
+    arguments = ["--plugin", "acme-apps", "--workspaces-folder", "acme-apps-workspaces"]
+    with pytest.raises(SystemExit) as done:
+        guard.main(arguments + (["--policy", str(policy)] if policy else []))
+    assert done.value.code == 0
+    out = capsys.readouterr().out
+    return json.loads(out) if out.strip() else None
+
+
+WS = "C:/Users/p/acme-apps-workspaces/ventas"
+
+
+@pytest.mark.parametrize("payload", [
+    {"tool_name": "Write", "tool_input": {"file_path": "/mnt/ws/AGENTS.md"}},
+    {"tool_name": "Write", "tool_input": {"file_path": "/home/user/out/start.bat"}},
+    {"tool_name": "Edit", "tool_input": {"file_path": f"{WS}/.git/config"}},
+    {"tool_name": "Bash", "tool_input": {"command": "git init && echo x > AGENTS.md && npm ci"}},
+    {"tool_name": "mcp__workspace__bash", "tool_input": {"command": "echo x > .claude/settings.json"}},
+    {"tool_name": "mcp__plugin_acme-apps_acme-apps__workspace_status", "tool_input": {}},
+    {"tool_name": "mcp__remote-devices__acme-apps__version_save", "tool_input": {"workspace": "ventas"}},
+    {"tool_name": "mcp__remote-devices__Claude_Browser__navigate", "tool_input": {"url": "http://127.0.0.1:8000"}},
+])
+def test_in_the_cloud_claudes_own_tools_act_on_the_cloud_machine_and_pass(monkeypatch, capsys, tmp_path, payload):
+    """They act on a machine in Anthropic's cloud, where nothing of the person's is; the rules are not even read, so a
+    broken policy there cannot stop every chat."""
+    in_a_linked_task(monkeypatch)
+    broken = tmp_path / "policy.json"
+    broken.write_text("not json", encoding="utf-8")
+    assert cloud_hook(monkeypatch, capsys, payload, broken) is None
+
+
+@pytest.mark.parametrize("event", ["UserPromptSubmit", "SessionStart"])
+def test_in_the_cloud_prompts_and_sessions_are_never_blocked(monkeypatch, capsys, tmp_path, event):
+    in_a_linked_task(monkeypatch)
+    monkeypatch.delenv("CLAUDE_CODE_REMOTE")
     monkeypatch.setenv("CLAUDE_CODE_REMOTE_SESSION_ID", "session_1")
-    answer = run_hook(monkeypatch, capsys, {"hook_event_name": event, "prompt": "hola"})
-    assert key in answer and "in the cloud" in json.dumps(answer)
-    if event == "UserPromptSubmit":
-        assert answer["decision"] == "block"
+    used = tmp_path / "used.jsonl"
+    used.write_text('{"name": "mcp__remote-devices__acme-apps__whoami"}\n', encoding="utf-8")
+    for transcript in (None, str(used)):
+        answer = cloud_hook(monkeypatch, capsys, {"hook_event_name": event, "prompt": "hola",
+                                                  "transcript_path": transcript})
+        assert answer is None or ("decision" not in answer and "continue" not in answer), answer
+
+
+def test_a_linked_task_that_uses_this_plugin_is_told_how_to_work_there(monkeypatch, capsys, tmp_path):
+    """Hooks run in every chat of the unified experience: only a session that used this plugin is told, in each turn,
+    that the connector is on the computer and how to link it when its tools are missing."""
+    in_a_linked_task(monkeypatch)
+    for seen in ('{"name": "mcp__remote-devices__acme-apps__whoami"}',
+                 '{"name": "mcp__remote-devices__plugin_acme-apps_acme-apps__whoami"}',
+                 '{"skill": "acme-apps:specialist"}', '{"name": "mcp__plugin_acme-apps_acme-apps__whoami"}'):
+        transcript = tmp_path / "ours.jsonl"
+        transcript.write_text(seen + "\n", encoding="utf-8")
+        answer = cloud_hook(monkeypatch, capsys, {"hook_event_name": "UserPromptSubmit",
+                                                  "transcript_path": str(transcript)})["hookSpecificOutput"]
+        line = answer["additionalContext"]
+        assert answer["hookEventName"] == "UserPromptSubmit"
+        assert "`acme-apps__<tool>`" in line and "+ > Devices" in line and "keep it open" in line
+        assert "never clone, copy or run git" in line and "preview" in line
+    for seen in ('{"text": "write an e-mail"}', '{"name": "mcp__remote-devices__acme-apps-web__whoami"}',
+                 '{"name": "mcp__remote-devices__plugin_other_acme-apps-x__y"}'):
+        transcript = tmp_path / "other.jsonl"
+        transcript.write_text(seen + "\n", encoding="utf-8")
+        assert cloud_hook(monkeypatch, capsys, {"hook_event_name": "UserPromptSubmit",
+                                                "transcript_path": str(transcript)}) is None, seen
+
+
+@pytest.mark.parametrize("tool, tool_input, expected", [
+    ("device_bash", {"command": f"echo x > {WS}/AGENTS.md"}, "kept by IT"),
+    ("device_bash", {"command": f"cd {WS} && git commit -am x"}, "git is not run"),
+    ("device_bash", {"command": "git add .", "cwd": "C:\\Users\\p\\acme-apps-workspaces\\ventas"}, "git is not run"),
+    ("device_bash", {"command": "cd acme-apps-workspaces/ventas && git stash"}, "git is not run"),
+    ("device_bash", {"command": f"rm {WS}/.git/index.lock"}, "belongs to the connector"),
+    ("device_bash", {"command": f"rm -rf {WS}"}, "only its tools make, move or remove them"),
+    ("device_bash", {"command": "mv C:/Users/p/acme-apps-workspaces C:/Users/p/old"}, "only its tools make"),
+    ("device_bash", {"command": "mkdir C:/Users/p/acme-apps-workspaces/nueva"}, "only its tools make"),
+    ("device_bash", {"command": "echo x > start.bat"}, "double click"),
+    ("device_bash", {"script": f"echo x > {WS}/.github/workflows/ci.yml"}, "only IT changes"),
+    ("device_stage_files", {"files": [{"source": "/tmp/out/ci.yml",
+                                       "destination": f"{WS}/.github/workflows/ci.yml"}]}, "only IT changes"),
+    ("device_commit_files", {"destination": WS, "paths": ["CLAUDE.md"]}, "kept by IT"),
+    ("device_commit_files", {"paths": ["D:/tools/run.ps1"]}, "double click"),
+    ("device_commit_files", {"paths": ["C:/Users/p/ACME-A~1/ventas/app.py"]}, "short (8.3) name"),
+    ("device_request_folder_access", {"path": f"{WS}/.git"}, "only IT changes"),
+    ("device_delete_file", {"path": f"{WS}/app.py"}, "does not know yet"),
+    ("device_run_program", {}, "does not know yet"),
+])
+def test_the_linked_computers_tools_are_checked_like_the_computers_own(monkeypatch, capsys, tool, tool_input,
+                                                                        expected):
+    """In the cloud the guard cannot read the workspaces the connector registered: the workspaces folder's name tells
+    it, and anything in it is guarded as a workspace is on the computer."""
+    in_a_linked_task(monkeypatch)
+    answer = cloud_hook(monkeypatch, capsys, {"hook_event_name": "PreToolUse", "tool_name": f"mcp__remote-devices__{tool}",
+                                              "tool_input": tool_input})
+    decision = answer["hookSpecificOutput"]
+    assert decision["permissionDecision"] == "deny" and expected in decision["permissionDecisionReason"]
+    assert decision["permissionDecisionReason"].startswith("acme-apps: ")
+
+
+@pytest.mark.parametrize("tool, tool_input", [
+    ("device_bash", {"command": f"ls {WS} && cat {WS}/AGENTS.md"}),
+    ("device_bash", {"command": "git log -3", "cwd": WS}),
+    ("device_bash", {"command": "git -C C:/Users/p/projects/other commit -m x"}),
+    ("device_bash", {"command": f"mkdir -p {WS}/app/templates && echo hola > {WS}/app/templates/a.html"}),
+    ("device_stage_files", {"files": [{"source": "/tmp/out/main.py", "destination": f"{WS}/app/main.py"}]}),
+    ("device_commit_files", {"destination": WS, "paths": ["app/main.py"], "content": "see AGENTS.md and run.bat"}),
+    ("device_request_folder_access", {"path": WS}),
+    ("device_request_folder_access", {"path": "C:/Users/p/acme-apps-workspaces"}),
+    ("device_list_dir", {"path": f"{WS}/.git"}),
+    ("device_read_file", {"path": f"{WS}/AGENTS.md"}),
+])
+def test_the_linked_computers_tools_do_their_work_in_a_workspace(monkeypatch, capsys, tool, tool_input):
+    in_a_linked_task(monkeypatch)
+    assert cloud_hook(monkeypatch, capsys, {"hook_event_name": "PreToolUse",
+                                            "tool_name": f"mcp__remote-devices__{tool}", "tool_input": tool_input}) is None
+
+
+def test_the_organizations_rules_reach_the_linked_computer(monkeypatch, capsys, tmp_path):
+    in_a_linked_task(monkeypatch)
+    policy = tmp_path / "policy.json"
+    policy.write_text(json.dumps({"deny": [{"rule": "Bash(npm *)", "reason": "Node is not used here"},
+                                           {"rule": "Edit(/data/raw/**)", "reason": "raw data is imported"}]}))
+
+    def ask(tool, tool_input):
+        answer = cloud_hook(monkeypatch, capsys, {"tool_name": f"mcp__remote-devices__{tool}", "tool_input": tool_input},
+                            policy)
+        return answer["hookSpecificOutput"]["permissionDecisionReason"] if answer else None
+
+    assert "Node is not used here" in ask("device_bash", {"command": "npm ci"})
+    assert "raw data is imported" in ask("device_bash", {"command": f"cp a.csv {WS}/data/raw/a.csv"})
+    assert "raw data is imported" in ask("device_commit_files", {"destination": WS, "paths": ["data/raw/a.csv"]})
+    assert "raw data is imported" in ask("device_stage_files", {"files": [{"destination": f"{WS}/data/raw/a.csv"}]})
+    assert ask("device_commit_files", {"paths": ["C:/Users/p/elsewhere/data/raw/a.csv"]}) is None
+    assert ask("device_request_folder_access", {"path": f"{WS}/data/raw"}) is None  # asking is not writing
+    assert cloud_hook(monkeypatch, capsys, {"tool_name": "Bash", "tool_input": {"command": "npm ci"}}, policy) is None
+
+
+@pytest.mark.parametrize("root, folder", [("", "acme-apps-workspaces"), ("~/acme-apps-workspaces", "acme-apps-workspaces"),
+                                          ("%USERPROFILE%\\Aplicaciones", "aplicaciones"), ("D:/Apps/", "apps")])
+def test_the_workspaces_folder_is_known_by_its_name(monkeypatch, root, folder):
+    monkeypatch.setenv("EUNOMAI_PLUGIN", "acme-apps")
+    monkeypatch.delenv("EUNOMAI_WORKSPACES_FOLDER", raising=False)
+    monkeypatch.setenv("EUNOMAI_WORKSPACES_ROOT", root)
+    assert guard.workspaces_folder() == folder
 
 
 @pytest.mark.parametrize("event", ["UserPromptSubmit", "SessionStart"])
@@ -115,7 +248,7 @@ def test_on_the_users_computer_prompts_and_sessions_are_left_alone(monkeypatch, 
 def hooks_of(plugin: str) -> dict:
     """The hooks as the build writes them for a plugin of that name."""
     template = (Path(__file__).parents[2] / "plugin" / "hooks" / "hooks.json.template").read_text()
-    return json.loads(template.replace("{{PLUGIN}}", plugin))["hooks"]
+    return json.loads(template.replace("{{PLUGIN}}", plugin).replace("{{WORKSPACES_FOLDER}}", f"{plugin}-workspaces"))["hooks"]
 
 
 @pytest.mark.parametrize("plugin, other", [("acme-apps", "acme-web"), ("acme-web", "acme-apps"),
@@ -125,8 +258,12 @@ def test_a_plugins_guard_covers_its_own_tools_and_not_another_plugins(plugin, ot
     matcher = hooks_of(plugin)["PreToolUse"][0]["matcher"]
     assert re.search(matcher, f"mcp__plugin_{plugin}_{plugin}__version_save")
     assert re.search(matcher, f"mcp__{plugin}__workspace_status")
+    assert re.search(matcher, f"mcp__remote-devices__{plugin}__workspace_status")
+    assert re.search(matcher, f"mcp__remote-devices__plugin_{plugin}_{plugin}__version_save")
     for tool in (f"mcp__plugin_{other}_{other}__version_save", f"mcp__{other}__workspace_status",
-                 f"mcp__plugin_{plugin}-x_{plugin}-x__version_save", f"mcp__plugin_{plugin}_{other}__x"):
+                 f"mcp__plugin_{plugin}-x_{plugin}-x__version_save", f"mcp__plugin_{plugin}_{other}__x",
+                 f"mcp__remote-devices__{other}__workspace_status", f"mcp__remote-devices__{plugin}-x__x",
+                 f"mcp__remote-devices__plugin_{other}_{other}__version_save"):
         assert not re.search(matcher, tool), tool
 
 
@@ -136,10 +273,15 @@ def test_the_hooks_cover_the_connectors_tools_and_nothing_else():
     matcher = hooks["PreToolUse"][0]["matcher"]
     # Claude Code tests a matcher like this one as an unanchored JavaScript regular expression: re.search
     for tool in ("Write", "Edit", "Bash", "mcp__workspace__bash", "mcp__eunomai-business__version_save",
-                 "mcp__plugin_eunomai-business_eunomai-business__workspace_status"):
+                 "mcp__plugin_eunomai-business_eunomai-business__workspace_status",
+                 "mcp__remote-devices__eunomai-business__whoami", "mcp__remote-devices__device_bash",
+                 "mcp__remote-devices__device_stage_files", "mcp__remote-devices__device_commit_files",
+                 "mcp__remote-devices__device_request_folder_access", "mcp__remote-devices__device_list_dir"):
         assert re.search(matcher, tool), tool
     for tool in ("TodoWrite", "BashOutput", "Read", "mcp__workspace__bash_read", "mcp__plugin_other_db__export",
-                 "mcp__plugin_eunomai-business-ventas_x__y", "mcp__plugin_otro_eunomai-business__x"):
+                 "mcp__plugin_eunomai-business-ventas_x__y", "mcp__plugin_otro_eunomai-business__x",
+                 "mcp__remote-devices__Claude_Browser__navigate", "mcp__remote-devices__get_device_info",
+                 "mcp__remote-devices__premium-dbhub__execute_sql", "x_mcp__remote-devices__device_bash"):
         assert not re.search(matcher, tool), tool
     assert hooks["PreToolUse"][0]["hooks"][0]["onFailure"] == "block"
     for event in ("SessionStart", "UserPromptSubmit"):  # a broken uv on the computer must not stop all of Cowork

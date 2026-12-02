@@ -4,6 +4,10 @@ Only built into the plugin when diagnostics are enabled. On SessionStart it prin
 as context, so the session itself can tell where the hook ran. The log is rotated at 1 MB (one previous file is
 kept); it records the names of a tool's input fields, never their values.
 
+In a task in the cloud (the unified Claude experience) the hooks run in the cloud machine, so this log is there, not
+on the person's computer: Claude reads it with its own shell (H28). It also records the variables that say how such
+a session started, which no documentation lists yet.
+
 Validation of the file guard (H9): a tool whose input mentions a test marker is denied, with a JSON answer
 or with exit code 2, the two ways a hook can stop a tool. Nothing else is ever blocked.
 """
@@ -21,6 +25,9 @@ LOG_NAME = "hooks.log"
 _LOG_LIMIT = 1_000_000  # bytes
 _GUARD_TEST = {"eunomai-guard-test-json": "json", "eunomai-guard-test-exit2": "exit2"}
 _DENIED = "guard test (H9): this file is protected."
+# How a session started, as seen in the cloud (community reports): their values say nothing private.
+_SESSION_KIND = {"entrypoint": "CLAUDE_CODE_ENTRYPOINT", "session_origin": "CLAUDE_CODE_SESSION_ORIGIN",
+                 "environment_type": "CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE"}
 
 
 def _shell_hint() -> str:
@@ -82,6 +89,7 @@ def main() -> None:
         "plugin_root": os.environ.get("CLAUDE_PLUGIN_ROOT"),
         "remote": os.environ.get("CLAUDE_CODE_REMOTE"),
         "remote_session": bool(os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")),
+        **{name.lower(): os.environ.get(variable) for name, variable in _SESSION_KIND.items()},
         "session": payload.get("session_id"),
     }
     entry["hook_ms"] = round((time.time() - started) * 1000)
@@ -96,7 +104,9 @@ def main() -> None:
     if event == "SessionStart":
         print(f"[{plugin_name()}] SessionStart hook ran on host {entry['host']} ({entry['os']}), "
               f"shell {entry['shell']}, CLAUDE_CODE_REMOTE={entry['remote']}, "
-              f"remote session id {'set' if entry['remote_session'] else 'not set'}.")
+              f"remote session id {'set' if entry['remote_session'] else 'not set'}, "
+              f"entry point {entry['entrypoint']}, origin {entry['session_origin']}, "
+              f"environment {entry['environment_type']}; hook log at {data_dir() / LOG_NAME}.")
     if guard == "json":
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                  "permissionDecisionReason": _DENIED}}))

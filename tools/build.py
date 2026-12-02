@@ -63,6 +63,8 @@ EMAIL = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$")
 LANGUAGE = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
 STYLE_ACCENT = re.compile(r"#[0-9a-fA-F]{6}\Z")  # as connector/src/eunomai_business/message_page.py reads them
 STYLE_FONT = re.compile(r"[A-Za-z0-9 ,'\"-]{1,100}\Z")
+# The workspaces folder's own name goes into the guard's command: a task in the cloud knows a workspace by it
+FOLDER_NAME = re.compile(r"[A-Za-z0-9_.-][A-Za-z0-9_. -]{0,99}\Z")
 EXCEPTION = re.compile(r"^(pypi|npm):[A-Za-z0-9@/._-]+$")
 
 
@@ -185,6 +187,9 @@ def validate(cfg: dict) -> list[str]:
         errors.append('connector_source must be "bundled" or "path"')
     if cfg.get("connector_source") == "path" and not cfg.get("connector_path"):
         errors.append('connector_source "path" needs connector_path')
+    if cfg.get("workspaces_root") and not FOLDER_NAME.match(workspaces_folder(cfg)):
+        errors.append("workspaces_root must end in a folder's own name (letters, digits, spaces, ., _ and -), not in a "
+                      "variable such as %USERPROFILE% or ~")
     if not isinstance(cfg.get("diagnostics", False), bool):
         errors.append("diagnostics must be true or false")
     if cfg.get("support_email") and not EMAIL.match(str(cfg["support_email"])):
@@ -250,6 +255,16 @@ def plugin_of(cfg: dict) -> str:
     return str(cfg.get("plugin_name") or DEFAULT_PLUGIN)
 
 
+def workspaces_root(cfg: dict) -> str:
+    return str(cfg.get("workspaces_root") or f"~/{plugin_of(cfg)}-workspaces")
+
+
+def workspaces_folder(cfg: dict) -> str:
+    """The workspaces folder's own name, the last of its path."""
+    names = [name for name in re.split(r"[\\/]+", workspaces_root(cfg)) if name]
+    return names[-1] if names else ""
+
+
 def build(cfg: dict, out_dir: Path) -> Path:
     """The plugin as the organization named it: <name>/ and <name>.zip in out_dir."""
     plugin = plugin_of(cfg)
@@ -278,7 +293,8 @@ def build(cfg: dict, out_dir: Path) -> Path:
         "CONNECTOR": connector,
         "PROVIDERS": json.dumps({k: v for k, v in cfg["providers"].items() if not k.startswith("_")},
                                 separators=(",", ":")),
-        "WORKSPACES_ROOT": cfg.get("workspaces_root") or f"~/{plugin}-workspaces",
+        "WORKSPACES_ROOT": workspaces_root(cfg),
+        "WORKSPACES_FOLDER": workspaces_folder(cfg),
         "PLUGIN": plugin,
         "PLATFORM": cfg.get("platform") or PLATFORMS[0],
         "PLUGIN_DESCRIPTION": cfg.get("plugin_description") or DEFAULT_DESCRIPTION,

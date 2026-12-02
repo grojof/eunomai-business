@@ -13,6 +13,11 @@ the plugin does not get in the way of Cowork's own files elsewhere.
 The hook also keeps the sandbox shell out of a workspace's repository: Cowork's sandbox can create files there but
 not delete them, so a git command that touches .git leaves a lock or temporary objects behind, and the next save
 stops. Like every rule on a shell command, this sees text and prevents mistakes; it is not a boundary.
+
+A task in the cloud (the unified Claude experience) reaches the computer only through the linked computer's tools,
+and those are what the hook checks there; Claude's own tools act on the cloud machine and are let through.
+
+Standard library only: in the cloud, start.py runs it without the connector's environment.
 """
 
 import argparse
@@ -580,26 +585,158 @@ def _inside(text: str, names: set[str]) -> bool:
     return any(part.lower() in names for part in _parts(text.replace(" ", "/")))
 
 
-# The connector, the workspace folders and the git servers are on the user's computer and its network, which a
-# Cowork task in the cloud cannot reach: such a task is refused outright, prompt by prompt and tool by tool. Claude
-# Code sets these variables in cloud sessions for hooks to read; the PreToolUse hook's onFailure also blocks when
-# the hook cannot start there.
-CLOUD = ("this Cowork task runs in the cloud, and this plugin only works with tasks on the user's computer. "
-         "Ask the user to start a new task on this computer; if Cowork offers no way to, IT has to turn off running "
-         "tasks in the cloud for the organization")
+# --- a task in the cloud, linked to the person's computer ------------------------------------------------------------
+# In the unified Claude experience a task runs in a virtual machine in Anthropic's cloud and reaches the person's
+# computer through Claude Desktop, which links it (decision 20). The connector keeps running on the computer, started
+# by the desktop app, and the task reaches its tools through that link. Claude's own tools (Write, Edit, Bash, the
+# sandbox shell) act on the cloud machine, where nothing of the person's is: they are let through. The linked
+# computer's tools act on the computer and are checked like the computer's shell and file tools. The guard runs in the
+# cloud machine then, and cannot read the workspaces the connector registered on the computer: it knows a workspace
+# by the workspaces folder's name (`workspaces_root`), each folder right inside it being one workspace.
+DEVICE = "mcp__remote-devices__"
+"""What the linked computer's tools are called in a task in the cloud (community reports; H29)."""
+_DEVICE_SHELLS = {"device_bash"}
+_DEVICE_WRITERS = {"device_stage_files", "device_commit_files"}
+_DEVICE_ACCESS = {"device_request_folder_access"}
+# Names that only read. Any other tool of the linked computer is refused until a plugin knows what it does.
+_DEVICE_READS = re.compile(r"get_device_info|device_(?:list|read|view|stat|glob|grep|search|find|get|info)\w*")
+_COMMAND_KEYS = ("command", "cmd", "script")
+_FOLDER_KEYS = ("cwd", "working_directory", "workdir", "directory")
+# What a file holds, or what a call says about itself, is not a path.
+_CONTENT_KEYS = {"content", "contents", "data", "text", "body", "base64", "new_string", "old_string", "description",
+                 "message", "reason", "title", "prompt"}
+_WORD = re.compile(r"[^\s'\"`;&|()<>]+")
+_MAKES_OR_TAKES = rules._REMOVERS | {"mkdir"}  # what removes, moves or makes a folder
+
+REASONS.update({
+    "workspaces": "the workspaces folder and each workspace in it belong to the connector: only its tools make, move "
+                  "or remove them",
+    "short": "{name} has a short (8.3) name, which can stand for a protected file or folder; use the full name",
+    "device_git": "git is not run in a workspace on the person's computer: its .git belongs to the connector. Use "
+                  "workspace_status to see what changed and the version tools to save",
+    "device_unknown": "{name} acts on the person's computer, and this plugin does not know yet what it does. Use the "
+                      "connector's tools, or the linked computer's shell and file tools; a newer plugin from IT may "
+                      "know it",
+})
 
 
 def in_the_cloud() -> bool:
+    """Claude Code sets these for hooks in a session in the cloud, the unified Claude experience's included."""
     return (os.environ.get("CLAUDE_CODE_REMOTE", "").strip().lower() == "true"
             or bool(os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID", "").strip()))
 
 
+def workspaces_folder() -> str:
+    """The workspaces folder's name, lowercase: as the build passed it, or as the connector finds the folder."""
+    raw = os.environ.get("EUNOMAI_WORKSPACES_FOLDER") or os.environ.get("EUNOMAI_WORKSPACES_ROOT") or ""
+    found = [name.rstrip(". ") for name in _parts(raw) if name.rstrip(". ")]
+    return (found[-1] if found else f"{plugin_name()}-workspaces").lower()
+
+
+def _strings(value, key: str = "") -> list[tuple[str, str]]:
+    """Every string in a tool's input, with the name of the field it is in, however deep: the linked computer's tools
+    are not documented, so their fields are read without assuming their names."""
+    if isinstance(value, str):
+        return [(key, value)]
+    if isinstance(value, dict):
+        return [found for name, item in value.items() for found in _strings(item, str(name).lower())]
+    if isinstance(value, list):
+        return [found for item in value for found in _strings(item, key)]
+    return []
+
+
+def _device_workspaces(texts: list[str], folder: str) -> tuple[list[str], bool]:
+    """The workspaces these paths name, as far as each path shows them, and whether one of them is the workspaces
+    folder itself or a workspace's folder itself."""
+    found, whole = set(), False
+    for text in texts:
+        names = [name for name in _parts(text) if name.rstrip(". ")]
+        lowered = [name.lower().rstrip(". ") for name in names]
+        if folder not in lowered:
+            continue
+        at = lowered.index(folder)
+        if at + 1 < len(names):
+            found.add(("/" if text[:1] in "/\\" else "") + "/".join(names[:at + 2]))
+            if re.fullmatch(r"[A-Za-z]:", names[0]):  # as the shell rules see it, without its drive
+                found.add("/" + "/".join(names[1:at + 2]))
+        whole = whole or at + 2 >= len(names)
+    return sorted(found), whole
+
+
+def _device_paths_reason(tool_input: dict, folder: str, policy: list[dict], access: bool) -> str | None:
+    """A call that writes files on the person's computer, or asks for one of its folders: every path in it is checked
+    as the file tools are on the computer. Once one of them is in a workspace, a path that does not show where it is
+    counts as being in that workspace."""
+    paths = [text for key, text in _strings(tool_input) if key not in _CONTENT_KEYS and "\n" not in text
+             and 0 < len(text) < 1024]
+    folders, _ = _device_workspaces(paths, folder)
+    edits = [rule for rule in policy if rules.parse(rule["rule"])[0] == "Edit"]
+    for path in paths:
+        if any(_SHORT_NAME.match(name.rstrip(". ")) for name in _parts(path)):
+            return REASONS["short"].format(name=path)
+        inside = rules.relative(path, folders) if folders else None
+        if inside is None and folders and not _ABSOLUTE.match(path) and not path.startswith("~"):
+            inside = "/".join(rules.parts(path))
+        found = reason(path, inside is not None)
+        if found:
+            return found
+        for rule in edits if inside and not access else ():
+            if rules.path_matches(rules.parse(rule["rule"])[1], inside):
+                return f"{rule['reason']} ({inside})"
+    return None
+
+
+def _device_shell_reason(tool_input: dict, folder: str, policy: list[dict]) -> str | None:
+    """A command on the person's computer: checked as the sandbox shell's, with the workspaces the command names. A
+    folder the text does not show counts as a workspace's."""
+    strings = _strings(tool_input)
+    command = next((text for key, text in strings if key in _COMMAND_KEYS), None)
+    if command is None:  # a field of another name: every string but the folder is read as the command
+        command = "\n".join(text for key, text in strings if key not in _FOLDER_KEYS)
+    cwd = next((text for key, text in strings if key in _FOLDER_KEYS), "")
+    folders, _ = _device_workspaces(_WORD.findall(command) + ([cwd] if cwd else []), folder)
+    made_or_taken = [target if _ABSOLUTE.match(target) or not cwd else f"{cwd}/{target}"
+                     for verb, target in rules.shell_writes(command) if verb in _MAKES_OR_TAKES]
+    if _device_workspaces(made_or_taken, folder)[1]:
+        return REASONS["workspaces"]
+    if _git_reason(command, "device", cwd, folders):
+        return REASONS["device_git"]
+    found = _repository_reason(command, "device", cwd, folders) or shell_reason(command, bool(folders), folders or None)
+    if found or not policy:
+        return found
+    shell = {"command": command}
+    return (rules.deny_reason([r for r in policy if rules.parse(r["rule"])[0] == "Bash"], "Bash", shell, cwd, None)
+            or rules.deny_reason([r for r in policy if rules.parse(r["rule"])[0] == "Edit"], "Bash", shell, cwd,
+                                 folders))
+
+
+def is_device_tool(tool: object) -> bool:
+    """A tool of the linked computer itself, not a local server or browser it relays (`<server>__<tool>`)."""
+    return isinstance(tool, str) and tool.startswith(DEVICE) and "__" not in tool[len(DEVICE):]
+
+
+def device_reason(tool: str, tool_input: dict, policy: list[dict] | None = None) -> str | None:
+    """Why a tool of the linked computer may not run, or None."""
+    name, folder = tool[len(DEVICE):], workspaces_folder()
+    if name in _DEVICE_SHELLS:
+        return _device_shell_reason(tool_input, folder, policy or [])
+    if name in _DEVICE_WRITERS or name in _DEVICE_ACCESS:
+        return _device_paths_reason(tool_input, folder, policy or [], name in _DEVICE_ACCESS)
+    if _DEVICE_READS.fullmatch(name):
+        return None
+    return REASONS["device_unknown"].format(name=name)
+
+
 def decide(payload: dict, policy: list[dict] | None = None) -> str | None:
     """Why a tool call may not run, or None: the file guard first, then the organization's deny rules (Bash rules
-    anywhere, Edit rules in workspaces)."""
-    if in_the_cloud():
-        return CLOUD
+    anywhere, Edit rules in workspaces). In the cloud only the linked computer's tools act on the computer, and only
+    they are checked."""
     tool = payload.get("tool_name")
+    if in_the_cloud():
+        if not is_device_tool(tool):
+            return None
+        return device_reason(tool, payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {},
+                             policy)
     tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     found = None
     if tool in _WRITE_TOOLS:
@@ -632,66 +769,84 @@ def load_policy(path: str | None) -> list[dict]:
     return policy
 
 
-def _refuse_the_cloud(event: str | None) -> None:
-    if event == "UserPromptSubmit":
-        print(json.dumps({"decision": "block", "reason": f"{plugin_name()}: {CLOUD}."}))
-    elif event == "SessionStart":
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
-                                                 "additionalContext": f"{plugin_name()}: {CLOUD}."}}))
-    else:
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                                 "permissionDecisionReason": f"{plugin_name()}: {CLOUD}."}}))
-    sys.exit(0)
-
-
 _TRANSCRIPT_BYTES = 64 * 1024 * 1024
 
 
-def restart_reminder(payload: dict) -> str | None:
-    """For a session that uses this plugin, a line for this turn: Claude starts the connector again for every message
-    and may say its tools are no longer available meanwhile (anthropics/claude-code#105219). Told then, in the same
-    turn, it searches for them, and the search waits. Other tasks get nothing."""
+def _uses_this_plugin(payload: dict) -> bool:
+    """Whether the session has used this plugin: its specialist or its tools, by any of the names a task gives them
+    (on the computer, or relayed by the linked computer to a task in the cloud)."""
     plugin = plugin_name()
     path = payload.get("transcript_path")
     if not isinstance(path, str) or not path:
-        return None
+        return False
     try:
         with open(path, "rb") as handle:
             seen = handle.read(_TRANSCRIPT_BYTES)
     except OSError:
+        return False
+    name = re.escape(plugin).encode()
+    return re.search(rb"%s:specialist|mcp__(?:remote-devices__)?(?:plugin_%s_)?%s__" % (name, name, name), seen) \
+        is not None
+
+
+def restart_reminder(payload: dict) -> str | None:
+    """For a session on the computer that uses this plugin, a line for this turn: Claude starts the connector again
+    for every message and may say its tools are no longer available meanwhile (anthropics/claude-code#105219). Told
+    then, in the same turn, it searches for them, and the search waits. Other tasks get nothing."""
+    if not _uses_this_plugin(payload):
         return None
-    if f"{plugin}:specialist".encode() not in seen and f"mcp__plugin_{plugin}_{plugin}__".encode() not in seen:
-        return None
+    plugin = plugin_name()
     return (f"{plugin}: its connector starts again for every message, so Claude may say its tools "
             f"(mcp__plugin_{plugin}_{plugin}__*) are no longer available. That is the restart, not a lost connection: "
             "load them with ToolSearch and `select:` with their exact names, which waits for them, and use them. Tell "
             "the person it is not answering only when a call to one of them fails.")
 
 
+def linked_task_context(payload: dict) -> str | None:
+    """For a session in the cloud that uses this plugin, how to work in it, for this turn: the connector is on the
+    person's computer, reached through the linked computer, and Claude's own tools act on the cloud machine. Other
+    tasks get nothing: in the unified experience the hooks run in every chat."""
+    if not _uses_this_plugin(payload):
+        return None
+    plugin = plugin_name()
+    return (f"{plugin}: this task runs in the cloud and reaches the person's computer through Claude Desktop. The "
+            f"connector runs on that computer: use its tools whatever their names begin with (they end in "
+            f"`{plugin}__<tool>`), loaded with ToolSearch and `select:` with their exact names as listed; a notice that "
+            "they are unavailable is not proof, a failed call is. Your own shell and file tools act on a machine in "
+            "the cloud, not on the person's computer: never clone, copy or run git for a workspace there, and never "
+            "open the preview's address from it. If the connector's tools are not listed or a call fails, ask the "
+            "person to open Claude Desktop on their computer, keep it open, and link the computer to this chat with "
+            "+ > Devices, then try again; do not do the work in the cloud instead.")
+
+
 def main(argv: list[str] | None = None) -> None:
-    """SessionStart, UserPromptSubmit and PreToolUse hook. In the cloud everything is refused. Otherwise only tool
-    calls are checked, and input it cannot read is let through: version_save still holds for workspaces."""
+    """SessionStart, UserPromptSubmit and PreToolUse hook. Prompts and sessions are never blocked: a session that uses
+    this plugin is told, in each turn, what it needs to know where it runs. Tool calls are checked, and input it cannot
+    read is let through: version_save still holds for workspaces."""
     parser = argparse.ArgumentParser(description="eunomai-business's guard hook.")
     parser.add_argument("--policy", help="the organization's deny rules (policy.json in the plugin)")
     parser.add_argument("--plugin", help="the plugin's name, as the build wrote it: whose workspaces it guards")
+    parser.add_argument("--workspaces-folder", help="the workspaces folder's name, as the build wrote it: how a task "
+                                                    "in the cloud knows a workspace on the computer")
     arguments = parser.parse_args(argv)
     if arguments.plugin:
         os.environ["EUNOMAI_PLUGIN"] = arguments.plugin
+    if arguments.workspaces_folder:
+        os.environ["EUNOMAI_WORKSPACES_FOLDER"] = arguments.workspaces_folder
     try:
         payload = json.load(sys.stdin)
     except Exception:
         payload = None
     event = payload.get("hook_event_name") if isinstance(payload, dict) else None
-    if in_the_cloud():
-        _refuse_the_cloud(event)
     if event == "UserPromptSubmit" and isinstance(payload, dict):
-        reminder = restart_reminder(payload)
-        if reminder:
-            print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
-                                                     "additionalContext": reminder}}))
+        line = linked_task_context(payload) if in_the_cloud() else restart_reminder(payload)
+        if line:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": line}}))
         sys.exit(0)
     if not isinstance(payload, dict) or event not in (None, "PreToolUse"):
         sys.exit(0)
+    if in_the_cloud() and not is_device_tool(payload.get("tool_name")):
+        sys.exit(0)  # it acts on the cloud machine; the rules are not even read
     found = decide(payload, load_policy(arguments.policy))
     if found:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
