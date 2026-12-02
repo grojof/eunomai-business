@@ -144,8 +144,7 @@ def cloud(tmp_path, program: str, payload: dict) -> subprocess.CompletedProcess:
     """start.py as a hook runs it in a task in the cloud: without site-packages and with no uv to start anything."""
     env = dict(os.environ, CLAUDE_CODE_REMOTE="true", UV=str(tmp_path / "no-uv.exe"), LOCALAPPDATA=str(tmp_path))
     env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
-    arguments = ["--plugin", "acme-apps"] + (["--workspaces-folder", "acme-apps-workspaces"]
-                                             if program == "eunomai-business-guard" else [])
+    arguments = ["--plugin", "acme-apps"]
     return subprocess.run([sys.executable, "-I", "-S", str(CONNECTOR / "start.py"), "acme-apps", program, *arguments],
                           input=json.dumps(payload), capture_output=True, text=True, env=env, timeout=60)
 
@@ -157,10 +156,12 @@ def test_in_the_cloud_the_hooks_run_from_the_source_with_the_standard_library_al
         "hook_event_name": "PreToolUse", "tool_name": "mcp__remote-devices__device_bash",
         "tool_input": {"command": "echo x > C:/Users/p/acme-apps-workspaces/ventas/AGENTS.md"}})
     assert denied.returncode == 0 and denied.stderr == ""
-    assert "kept by IT" in json.loads(denied.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
-    passed = cloud(tmp_path, "eunomai-business-guard", {"hook_event_name": "PreToolUse", "tool_name": "Bash",
-                                                        "tool_input": {"command": "git init"}})
-    assert (passed.returncode, passed.stdout, passed.stderr) == (0, "", "")
+    reason = json.loads(denied.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+    assert reason.startswith("acme-apps: ") and "without the connector" in reason
+    for tool, tool_input in (("Bash", {"command": "git init"}), ("Write", {"file_path": "/home/user/app.py"})):
+        passed = cloud(tmp_path, "eunomai-business-guard", {"hook_event_name": "PreToolUse", "tool_name": tool,
+                                                            "tool_input": tool_input})
+        assert (passed.returncode, passed.stdout, passed.stderr) == (0, "", "")
     told = cloud(tmp_path, "eunomai-business-hook", {"hook_event_name": "SessionStart"})
     assert told.returncode == 0 and "SessionStart hook ran" in told.stdout and "CLAUDE_CODE_REMOTE=true" in told.stdout
     assert not (tmp_path / "acme-apps" / "environments").exists()  # no environment was made

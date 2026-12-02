@@ -32,3 +32,10 @@ def test_diagnostics_add_their_tools():
     assert _tools("1") == PRODUCT | DIAGNOSTICS
 
 
+
+def test_the_guard_knows_every_tool_of_the_connector_and_no_other():
+    """Through a linked computer only the connector's own tools pass under the plugin's name (guard.CONNECTOR_TOOLS)."""
+    from eunomai_business import guard
+
+    assert guard.CONNECTOR_TOOLS == _tools("1")
+    assert set(guard.FILE_TOOLS) <= PRODUCT
