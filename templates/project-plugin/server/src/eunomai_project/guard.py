@@ -9,7 +9,6 @@ a command is only text. Standard library only (see hook.py).
 
 import argparse
 import json
-import os
 import re
 import sys
 
@@ -19,32 +18,46 @@ from . import project, rules
 _SHORT_NAME = re.compile(r"^[^~]{1,6}~[0-9]+(\.[^.]{0,3})?$")
 _SHORT_NAME_REASON = "short (8.3) names are not used in this project's workspaces; use the full name"
 
-# A task in the cloud (the unified Claude experience) reaches the project's server on the user's computer through the
-# linked computer, and Claude's own tools there act on the cloud machine, not on a workspace. Where the project's
-# workspaces are is known only on the computer, so in the cloud this hook decides nothing: eunomai-business's guard
-# checks the linked computer's tools in every workspace (docs/decisions.md, decision 20).
+# The hook decides the same wherever it runs: what decides is the tool and its input, never an environment variable such
+# as CLAUDE_CODE_REMOTE. In a task's machine in the cloud (the unified Claude experience) no workspace is registered,
+# so nothing of the project's is denied there; eunomai-business's guard refuses the linked computer's own tools, and its
+# connector's workspace tools are how such a task changes a workspace (docs/decisions.md, decision 20).
+_UNREADABLE = "the hook could not read this call's {what}, so it does not run; call the tool again with {expected}"
+COMMAND_LIMIT = 100_000  # as eunomai-business's guard
 
 
-def in_the_cloud() -> bool:
-    return (os.environ.get("CLAUDE_CODE_REMOTE", "").strip().lower() == "true"
-            or bool(os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID", "").strip()))
+def _unreadable(tool: str, tool_input: object) -> str | None:
+    """Input it cannot read is refused, never skipped."""
+    if not isinstance(tool_input, dict):
+        return _UNREADABLE.format(what="input", expected="its fields as the tool defines them")
+    if tool in rules.WRITE_TOOLS:
+        path = tool_input.get("notebook_path") if tool == "NotebookEdit" else tool_input.get("file_path")
+        if not isinstance(path, str) or not 0 < len(path) <= 4096 or set(path) & set("\x00\r\n"):
+            return _UNREADABLE.format(what="path", expected="one file path on one line")
+    else:
+        command = tool_input.get("command")
+        if not isinstance(command, str) or "\x00" in command or len(command) > COMMAND_LIMIT:
+            return _UNREADABLE.format(what="command", expected=f"a command of at most {COMMAND_LIMIT} characters")
+    return None
 
 
 def decide(payload: dict, config: dict) -> str | None:
     """Why the call may not run, or None."""
-    if in_the_cloud():
-        return None
     deny = config.get("deny") or []
     tool = payload.get("tool_name")
-    tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     if not deny or tool not in rules.WRITE_TOOLS | rules.SHELL_TOOLS:
         return None
+    found = _unreadable(tool, payload.get("tool_input"))
+    if found:
+        return found
+    tool_input = payload["tool_input"]
     folders = [item["path"] for item in project.workspaces(config)]
     if not folders:
         return None
     cwd = str(payload.get("cwd") or "")
     if tool in rules.WRITE_TOOLS:
-        target = rules.relative(str(tool_input.get("file_path") or tool_input.get("notebook_path") or ""), folders)
+        target = rules.relative(tool_input.get("notebook_path") if tool == "NotebookEdit" else tool_input["file_path"],
+                                folders)
         targets = [target] if target else []
     else:
         here = rules.relative(cwd, folders)
@@ -62,8 +75,9 @@ def decide(payload: dict, config: dict) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """PreToolUse hook. Input it cannot read is let through; a configuration it cannot read is an error, which
-    the hook's onFailure turns into a block."""
+    """PreToolUse hook. A hook input that is not a JSON object is no call the matcher sent, and passes; a call whose
+    input it cannot read is refused; a configuration it cannot read is an error, which the hook's onFailure turns into
+    a block."""
     parser = argparse.ArgumentParser(description="The project's PreToolUse hook.")
     parser.add_argument("--config", required=True)
     config = project.load(parser.parse_args(argv).config)

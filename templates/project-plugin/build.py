@@ -43,8 +43,10 @@ VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 # obvious ones (a name that says so, credentials in an address, a bearer value); IT's review covers the rest.
 SECRET_KEY = re.compile(r"pass|pwd|secret|token|key|credential|cookie|auth|bearer|dsn|session", re.IGNORECASE)
 SECRET_VALUE = re.compile(r"://[^/\s]*@|^\s*(bearer|basic)\s", re.IGNORECASE)
-# The uv path goes into a hook command that a shell runs: a plain path only.
-UV_PATH = re.compile(r"^[^\"'&|;<>^%$`!\r\n]+$")
+# uv as a command name, found on the PATH where each command runs. The hook runs in Anthropic's cloud machine too, in
+# every task of the unified Claude experience: a path of the computer does not exist there, and the hook, which blocks
+# when it cannot run, would stop Claude's own tools in every chat.
+UV_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 
 
 def _text(value, limit: int) -> bool:
@@ -75,8 +77,10 @@ def validate(cfg: dict) -> list[str]:
         errors.append("description must be one line of at most 300 characters")
     if not VERSION.match(str(cfg.get("version", ""))):
         errors.append("version must be MAJOR.MINOR.PATCH, such as 0.1.0")
-    if "uv" in cfg and not (_text(cfg["uv"], 300) and UV_PATH.match(cfg["uv"])):
-        errors.append("uv must be a plain path to uv, without quotes or shell characters")
+    if "uv" in cfg and not (isinstance(cfg["uv"], str) and UV_NAME.match(cfg["uv"])):
+        errors.append('uv must be a command name found on the PATH, such as "uv", not a path: the hook also runs in '
+                      "Anthropic's cloud machine of every task of the unified Claude experience, where a path of this "
+                      "computer does not exist, and it would then block Claude's own tools in every chat")
     repositories = cfg.get("repositories")
     if not isinstance(repositories, list) or not repositories:
         errors.append("repositories must list the project's repositories")
@@ -121,10 +125,8 @@ def build(cfg: dict, out_dir: Path) -> Path:
     project["base_plugin"] = cfg.get("base_plugin", DEFAULT_BASE)  # whose register of workspaces it reads
     (out / "project.json").write_text(json.dumps(project, indent=2, ensure_ascii=False) + "\n", encoding="utf-8",
                                       newline="\n")
-    uv = str(cfg.get("uv") or "uv").replace("\\", "/")
-    values = {"NAME": name, "DISPLAY_NAME": cfg["display_name"], "UV": uv, "PYTHON": server_python(),
-              # hooks run through whatever shell the app picks: quotes only for a path with spaces
-              "UV_COMMAND": f'"{uv}"' if " " in uv else uv}
+    uv = str(cfg.get("uv") or "uv")  # a command name (validate): a bare command works in every shell
+    values = {"NAME": name, "DISPLAY_NAME": cfg["display_name"], "UV": uv, "PYTHON": server_python(), "UV_COMMAND": uv}
     for template in out.rglob("*.template"):
         text = _substitute(template.read_text(encoding="utf-8"), values, template.name.endswith(".json.template"))
         template.with_suffix("").write_text(text, encoding="utf-8", newline="\n")  # LF on every OS

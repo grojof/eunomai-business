@@ -97,13 +97,33 @@ def test_the_hook_only_ever_denies(monkeypatch, capsys, tmp_path, config):
         assert run_hook(monkeypatch, capsys, tmp_path, config, payload) is None
 
 
-def test_in_the_cloud_the_hook_leaves_the_linked_computer_to_eunomai_business(monkeypatch, capsys, tmp_path, config):
-    """A task in the cloud (the unified Claude experience) is no longer refused: Claude's own tools act on the cloud
-    machine, and eunomai-business's guard checks the linked computer's tools in every workspace (decision 20)."""
-    monkeypatch.setenv("CLAUDE_CODE_REMOTE", "true")
-    for payload in (write("/sessions/x/mnt/Ventas/data/raw/a.csv"), {"tool_name": "mcp__plugin_example_example__ask"},
-                    {"tool_name": "mcp__remote-devices__device_bash", "tool_input": {"command": "ls"}}, "not json"):
-        assert run_hook(monkeypatch, capsys, tmp_path, config, payload) is None
+@pytest.mark.parametrize("variables", [{"CLAUDE_CODE_REMOTE": "true"}, {"CLAUDE_CODE_REMOTE_SESSION_ID": "s1"}])
+def test_the_cloud_variable_switches_nothing_off(monkeypatch, capsys, tmp_path, config, variables):
+    """Review finding A3: the hook decided nothing when CLAUDE_CODE_REMOTE was set, so a computer that had it set had no
+    project rules at all. It decides the same wherever it runs; a machine where no workspace is registered, as a task's
+    machine in the cloud, simply has none to protect."""
+    for name, value in variables.items():
+        monkeypatch.setenv(name, value)
+    answer = run_hook(monkeypatch, capsys, tmp_path, config, write("/sessions/x/mnt/Ventas/data/raw/a.csv"))
+    assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "an-empty-machine"))
+    for payload in (write("/home/user/work/data/raw/a.csv"), shell("echo x > data/raw/a.csv", cwd="/home/user")):
+        assert guard.decide(payload, config) is None
+
+
+@pytest.mark.parametrize("tool_input", [None, "x", [1], {"file_path": 5}, {"file_path": ""},
+                                        {"file_path": "/sessions/x/mnt/Ventas/a\n/data/raw/a.csv"},
+                                        {"file_path": "x" * 5000}])
+def test_a_write_it_cannot_read_is_refused(config, tool_input):
+    """Review finding M2: input the hook could not read was let through."""
+    found = guard.decide({"tool_name": "Write", "tool_input": tool_input}, config)
+    assert found and "could not read" in found
+
+
+@pytest.mark.parametrize("tool_input", [{"command": ["rm", "x"]}, {"command": "a\x00b"}, {"command": "x" * 100_001}])
+def test_a_command_it_cannot_read_is_refused(config, tool_input):
+    found = guard.decide({"tool_name": "Bash", "cwd": "/sessions/x/mnt/Ventas", "tool_input": tool_input}, config)
+    assert found and "could not read" in found
 
 
 def test_the_hook_covers_the_projects_tools_and_nothing_else():
