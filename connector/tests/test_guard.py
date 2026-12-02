@@ -932,6 +932,7 @@ def test_the_browser_pane_shows_the_preview_but_never_a_file_of_the_computer(mon
 def test_a_tool_call_whose_hook_input_cannot_be_read_is_refused(monkeypatch, capsys, stdin):
     """Review finding: unreadable hook input passed. The build names the event in each command, so a tool call is
     refused and a prompt or a session goes on."""
+    monkeypatch.setenv("EUNOMAI_PLUGIN", "acme-apps")  # --plugin sets it for the process: restored after the test
     monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
     with pytest.raises(SystemExit):
         guard.main(["--plugin", "acme-apps", "--event", "PreToolUse"])
