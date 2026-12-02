@@ -94,7 +94,7 @@ The applications themselves never sign people in: their identity proxy does (ste
    | `allowedWorkspaceFolders` with `mode: ro` | Limits Claude's own file tools on the computer, not the linked computer's shell (`device_bash`): it does not replace the guard |
    | The organization capability `device_tools_enabled` | Read by the app; no documented switch for it. Ask Anthropic before relying on it |
    | Hooks in some interactive sessions in the cloud | They do not always run ([anthropics/claude-code#107077](https://github.com/anthropics/claude-code/issues/107077), open; H35): the connector's own checks are what always holds |
-   | A call through the link | The server limits it (`local_mcp_rpc_timeout_ms`, about 60 s): the connector's tools answer within that; a search stops after 20 s |
+   | A call through the link | The server limits it (`local_mcp_rpc_timeout_ms`, about 60 s). The connector's tools answer within that: a search stops after 20 s; `app_preview` and `app_tests` answer within 40 s with `starting` or `running` and are called again in the same turn, so a 12-minute test run finished through the link in a validation run. That shows many short calls work, not that one call may last longer |
 
 ## 5. The organization's template
 
