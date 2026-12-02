@@ -39,6 +39,24 @@ system `PATH`: the build now refuses a path.
 - **Project-plugin template:** its hook checks the same wherever it runs (in the cloud machine no workspace is
   registered, so it denies nothing there) and refuses input it cannot read; `uv` a command name; `uv -q` in its
   commands. Its server's tools pass in a linked task, as other servers' do.
+- **After an independent review of this version:**
+  - a project plugin's hook checks every path eunomai-business's `workspace_write`, `workspace_edit`,
+    `workspace_delete` and `workspace_move` name (both of a move) against the project's rules; they reached Claude's
+    own tools but not those, on the computer too;
+  - of the names the link relays, a server named after computer use or `lcl-`, or with a part that is a device or
+    computer-use tool, is denied; `workspace__bash` is checked as the shell; `enable__…` is compared without case;
+  - `device_stage_files` only with paths, never from a `.git` and never with artifacts; the browser pane never gets
+    `file_upload` or a `file:` address;
+  - the workspace tools change nothing when the organization's rules cannot be found or read, and check the way again
+    right before acting, so a link put there after the checks stops the change;
+  - a tool call whose hook input is not JSON is denied (each hook command names its event); a byte order mark and
+    UTF-8 on any code page are read; both path fields of a write are read, `NotebookEdit`'s `file_path` included (also
+    in `rules.py`, as on 0.3.0);
+  - protected too: `.vscode/`, `.husky/`, `.gitmodules`, `.npmrc`, and `.rdp`, `.iqy`, `.sct`, `.wsc`, `.website`,
+    `.pyw`; `package.json` and `node_modules` are not, since applications need them; device names with superscript
+    digits, `CONIN$`, `CONOUT$` and spaces before the extension are refused;
+  - the hooks always run from the plugin's own copy of the connector, also when the connector runs from
+    `connector_path`. There is no limit on how much the workspace tools write over many calls.
 - **Diagnostics:** the hook log and its SessionStart line say how a session in the cloud started and where the log is;
   `diag_environment` reports the program that started the connector and whether it started in the system folder.
   `validate-setup` checks the workspace tools and the link's tools in a chat in the cloud; `validate-git` changes

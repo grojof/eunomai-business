@@ -23,7 +23,7 @@ to Anthropic's own `permissions.deny` with little change if that ever reaches ev
 | Guard, `SessionStart` | A task starts | Nothing; it never blocks a session | Nothing happens |
 | Guard, `UserPromptSubmit` | Each message | Never blocks it. Only in a session that uses this plugin (its specialist or its tools appear in the session, by any of their names), a line for that turn: on the computer, that a notice of its tools being unavailable is the connector starting again, and that searching for them by name waits for them ([sources](sources.md#platform-issues-to-watch)); where `CLAUDE_CODE_REMOTE` says the hook runs in the cloud, that the connector is on the person's computer, that a workspace changes only through the workspace tools, that Claude's own shell and files are the cloud machine's, and how the person links the computer when the tools are missing. The variable chooses the line, never a decision | Nothing happens |
 | Guard, `PreToolUse` | Each write, shell command and connector call, and every tool the linked computer relays | By the tool's name, wherever the hook runs. What the link relays: [an exact list](#what-the-linked-computer-relays). Claude's own file tools and shells: [git in a workspace](#git-from-the-sandbox-shell) and the [file guard](barriers.md#between-claudes-sandbox-and-the-computer), then the organization's rules. The connector's tools on the computer: let through, as the connector checks its own calls ([architecture](architecture.md#hooks)) | The call is blocked (`onFailure: "block"`) |
-| A project plugin's hook, `PreToolUse` | Each write and shell command | The project's rules, in its own workspaces only, wherever it runs; in the cloud machine no workspace is registered, so it denies nothing there | The call is blocked |
+| A project plugin's hook, `PreToolUse` | Each write and shell command, and eunomai-business's `workspace_write`, `workspace_edit`, `workspace_delete` and `workspace_move` by every name they take | The project's rules, in its own workspaces only, wherever it runs: each path those tools name (both of a move) is checked as a write. In the cloud machine no workspace is registered, so Claude's own tools are denied nothing there. The connector does not know a project's rules: this hook is where they hold | The call is blocked |
 
 The guard's matcher, anchored: the file tools and the shells (`^(Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__workspace__bash)$`),
 the connector's tools on the computer (`^mcp__(plugin_<plugin>_)?<plugin>__`), and everything the linked computer
@@ -35,6 +35,8 @@ relays or turns on (`mcp__remote-devices__`, `enable__mcp__remote-devices__`, `m
 | uv quiet (`-q`) | Claude Desktop shows what is on a hook's standard error when it stops something, and a warning of uv's there hid the guard's reason |
 | `uv` as a command name, never a path | A path of the computer does not exist in the cloud machine, and the tool-call hook, which blocks when it cannot run, would stop Claude's own tools in every chat. The build refuses a path ([configuration](configuration.md#installing-uv-in-an-organization)) |
 | `onFailure: "block"` on tool calls, `"continue"` on prompts and sessions | A guard that cannot run never lets a write through, and never stops a conversation |
+| Always from the plugin's own copy (`${CLAUDE_PLUGIN_ROOT}/connector/start.py`), even when the connector runs from `connector_path` | A folder of IT's computer does not exist in the cloud machine, and a tool-call hook that cannot start would block Claude's own tools in every chat |
+| Each command names its event (`--event PreToolUse`) | A tool call whose hook input cannot be read at all (not JSON, empty) is denied, while a prompt or a session goes on; a UTF-8 byte order mark is read |
 
 ## What the linked computer relays
 
@@ -50,16 +52,19 @@ the name alone:
 |---|---|---|
 | `mcp__remote-devices__plugin_<plugin>_<plugin>__<tool>` or `…<plugin>__<tool>`, with `<tool>` one of the connector's tools | Allowed | The connector, which checks its own calls on the computer |
 | The same names with any other `<tool>` | Denied | A name under the plugin's is not proof of being the connector |
-| Any other server's `<server>__<tool>`: other plugins, project plugins, the person's own local servers, `Claude_Browser__*` | Allowed | As those servers' tools are on the computer: the guard never rules other servers' tools |
+| Any other server's `<server>__<tool>`: other plugins, project plugins, the person's own local servers | Allowed | As those servers' tools are on the computer: the guard never rules other servers' tools |
+| A `<server>__<tool>` whose server begins with `computer` or `lcl-` (any case), or with any part that is a device or computer-use tool (`device_*`, `computer*`, `get_device_info`, `list_devices`) | Denied | The computer's own tools or computer use under a server's name |
+| `workspace__bash` | Checked as Cowork's shell (`mcp__workspace__bash`) | It is a shell, whatever prefix it comes with |
+| `Claude_Browser__*` | Allowed, except `file_upload` and any input that is a `file:` address (any case, `view-source:file:` too) | The browser pane shows the preview on `http://127.0.0.1`; a file of the computer reaches a workspace only through the connector |
 | `get_device_info`, `device_list_dir`, `list_devices` | Allowed | They only say what the computer is and what a folder holds |
-| `device_stage_files` | Allowed | It copies files of the computer into the task's cloud machine: a person hands Claude a file; nothing is written on the computer |
+| `device_stage_files` | Allowed with `paths` only: denied with `artifact_ids` or `acknowledge_cloud_downloads`, a path with a `.git` folder or an 8.3 short name, or paths it cannot read | It copies files of the computer into the task's cloud machine: a person hands Claude a file. Artifacts might bring files from the cloud down to the computer, and a repository's `.git` is the connector's |
 | `list_artifacts`, `list_legacy_live_artifacts`, `create_artifact`, `update_artifact`, `project_memory_read`, `project_memory_write` | Allowed | Claude's own stores, not the computer |
 | `device_bash` | Denied | It runs `bash -c` in a Linux machine on the person's computer, with the folders the link connected mounted in it, writable; nothing of the connector's barriers holds there |
 | `device_commit_files` | Denied | It writes files to the computer's disk |
 | `device_request_folder_access`, `device_request_delete_permission` | Denied | They widen what the link may touch |
 | `computer_*` | Denied | Computer use: it acts on the screen as the person |
 | Any other flat name under `mcp__remote-devices__`, and every flat name under `mcp__claude-device__` (`lcl-*`) | Denied | The computer's own tool, not known yet: it may act on the computer |
-| `enable__mcp__remote-devices__<group>` | Allowed, except `computer` and `computer_*` | Turning a group on decides nothing; computer use stays off |
+| `enable__mcp__remote-devices__<group>` | Allowed, except a group whose name begins with `computer` or `lcl-` (any case) | Turning a group on decides nothing; computer use stays off |
 
 Every denial says what to use instead: the workspace tools for a workspace's files, the version tools to save and
 send, `app_preview` and `app_tests`. The connector's tools are one list, kept equal to the server's by a test. The
@@ -202,9 +207,10 @@ it.
   is registered: only `Bash` rules and what is refused everywhere (Windows executables) apply there. The linked
   computer's shell and writes are denied before any rule is read. The connector's workspace tools are not ruled by the hook: the connector
   checks them on the computer ([barriers](barriers.md#a-workspaces-files-through-the-connector)).
-- **Input it cannot read is refused.** An input that is not an object, a write without one readable path (missing,
-  empty, over 4,096 characters, or with a line break or NUL), or a command with a NUL or longer than 100,000
-  characters, is denied with a reason that says how to call it, never let through unread.
+- **Input it cannot read is refused.** A hook input that is not JSON, an input that is not an object, a tool name that
+  is not text, a write with a path field it cannot read (missing, empty, over 4,096 characters, or with a line break or
+  NUL; `file_path` and `notebook_path` are both read), or a command with a NUL or longer than 100,000 characters, is
+  denied with a reason that says how to call it, never let through unread.
 - **Every chat.** Hooks run in every chat of the unified experience, so the organization's `Bash` rules reach Claude's
   own shell in every chat's cloud machine, and the linked computer's shell, its writes, the widening of its
   permissions and computer use are unavailable in every chat of the people who have the plugin.

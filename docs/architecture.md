@@ -104,8 +104,8 @@ flowchart LR
 | Tools the task has | Act on | The guard |
 |---|---|---|
 | The connector's, through the link (`workspace_*`, `version_*`, `app_*`, sign-in) | The computer, through the connector and its barriers | Pass, by their exact names |
-| Other MCP servers' tools through the link: the browser pane (`Claude_Browser__*`), other plugins, project plugins, the person's own servers | Where those servers act, as on the computer | Pass: the guard never rules other servers' tools |
-| Tools that only read on the computer, or copy its files into the cloud machine (`get_device_info`, `device_list_dir`, `list_devices`, `device_stage_files`); Claude's own stores (artifacts, project memory) | Read on the computer; Anthropic's side | Pass, by their exact names |
+| Other MCP servers' tools through the link: the browser pane (`Claude_Browser__*`), other plugins, project plugins, the person's own servers | Where those servers act, as on the computer | Pass: the guard never rules other servers' tools. Except a name that is the computer's own under a server's (a server `computer…` or `lcl-…`, a part `device_*` or `computer*`), denied; `workspace__bash`, checked as the shell; and the browser pane's `file_upload` or a `file:` address, denied |
+| Tools that only read on the computer, or copy its files into the cloud machine (`get_device_info`, `device_list_dir`, `list_devices`, `device_stage_files`); Claude's own stores (artifacts, project memory) | Read on the computer; Anthropic's side | Pass, by their exact names; `device_stage_files` only with paths, none in a `.git` folder, and never with artifacts |
 | The linked computer's shell, writes and permissions (`device_bash`, `device_commit_files`, `device_request_folder_access`, `device_request_delete_permission`), computer use (`computer_*`), any other of the computer's own tools | The computer, outside the connector | Denied, with a reason that names the connector's tools to use instead |
 | Claude's own (Write, Edit, Bash) | The cloud machine | Checked as everywhere: by name they are the tools that write on the computer in Cowork and Claude Code |
 
@@ -344,8 +344,8 @@ example configuration.
 eunomai-business holds what is valid for everyone; a project brings its own capabilities (tools over its data,
 procedures that use them, hooks for its own folders) as a **project plugin** that depends on eunomai-business, and
 its context in `AGENTS.md` ([decision 10](decisions.md#10--a-base-that-holds-for-everyone-projects-bring-their-own-capabilities)).
-A project plugin's hook cannot undo eunomai-business's deny; its own hooks act only on its project's workspaces and
-its tools carry their own limits. Like every hook, its rules prevent mistakes; the permission is the git server's (see
+A project plugin's hook cannot undo eunomai-business's deny; its own hooks act only on its project's workspaces, where
+they also check every path eunomai-business's workspace tools name, and its tools carry their own limits. Like every hook, its rules prevent mistakes; the permission is the git server's (see
 [project-practices.md](project-practices.md#who-can-read-and-change-what)). In Cowork it loads only while eunomai-business is
 on (H10, [research](../research/project-plugin/README.md)). It is made from a
 [template](../templates/project-plugin/README.md): a local server with the project's tools, a hook for its deny rules,

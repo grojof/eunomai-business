@@ -49,6 +49,22 @@ itself every path they touch.
 - **WHEN** what is read or written is over the connector's size limits
 - **THEN** it refuses with a reason
 
+#### Scenario: The organization's rules cannot be read
+
+- **WHEN** a workspace tool would change a file and the build's `policy.json` cannot be found or read
+- **THEN** it changes nothing and returns a report for IT
+
+#### Scenario: A link put in the way after the checks
+
+- **WHEN** a folder on the way is replaced by a link or junction after the checks and before the change
+- **THEN** the change is refused and nothing outside the workspace is touched
+
+#### Scenario: A project plugin's rules
+
+- **WHEN** a project plugin denies `Edit(/prices/**)` and `workspace_write`, `workspace_edit`, `workspace_delete` or
+  `workspace_move` names `prices/a.csv` in one of its workspaces, by any name the tool takes
+- **THEN** the project plugin's hook denies the call
+
 ### Requirement: Of the linked computer's own tools, only an exact list passes
 
 The guard SHALL decide by the tool's name alone, never by a variable such as `CLAUDE_CODE_REMOTE`. Of the linked
@@ -85,6 +101,18 @@ the computer, the connector's only by its exact names.
   own server
 - **THEN** the guard lets it through, as it does on the computer
 
+#### Scenario: The computer's own tool under a server's name
+
+- **WHEN** a relayed name's server begins with `computer` or `lcl-` in any case, or one of its parts is a device or
+  computer-use tool, such as `mcp__claude-device__lcl-abc__device_bash` or `mcp__remote-devices__computer__left_click`
+- **THEN** it is denied, and `…__workspace__bash` is checked as the shell
+
+#### Scenario: Files of the computer through allowed tools
+
+- **WHEN** `device_stage_files` names a path in a `.git` folder or artifacts, or the browser pane is asked for
+  `file_upload` or a `file:` address
+- **THEN** it is denied, and the preview on `http://127.0.0.1` still opens
+
 #### Scenario: The connector, the browser pane and reading
 
 - **WHEN** a connector tool through the link, a `Claude_Browser__` tool, `get_device_info`, `device_list_dir`,
@@ -108,6 +136,11 @@ input the guard cannot read SHALL be refused.
 - **WHEN** a shell command is longer than the guard reads
 - **THEN** it is denied with a reason that says how to write long content
 
+#### Scenario: A hook input that is not JSON
+
+- **WHEN** a tool call's hook input is empty or not JSON
+- **THEN** it is denied, while a prompt or a session with the same input goes on
+
 ### Requirement: The hooks start anywhere they run
 
 Every hook SHALL run uv quiet on any Python 3.10 or later, never downloading one, and the build SHALL refuse a `uv`
@@ -122,6 +155,11 @@ that is not a command name.
 
 - **WHEN** the configuration sets `uv` to `C:/Program Files/uv/uv.exe`
 - **THEN** the build lists it as a configuration error
+
+#### Scenario: The connector from a folder
+
+- **WHEN** the configuration sets `connector_source` to `path`
+- **THEN** the hooks still run from the plugin's own copy of the connector
 
 ### Requirement: The specialist works through the connector
 

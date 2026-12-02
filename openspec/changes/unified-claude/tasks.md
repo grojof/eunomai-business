@@ -27,12 +27,20 @@
   workspace tools; never the linked computer's own tools; no fixed prefix; preview on the computer. Validation skills:
   the workspace tools and the link's tools. Tests: `connector/tests/test_skill.py`
 
-## 5. Docs and release
+## 5. Independent review
 
-- [x] 5.1 Decision 20; AGENTS.md; architecture, hooks, barriers, configuration, IT guide, compliance, README; sources;
+- [x] 5.1 A project plugin's hook checks the base connector's workspace tools; relayed names that are the computer's
+  own denied; `workspace__bash` as the shell; `device_stage_files` and the browser pane without the computer's files;
+  the workspace tools fail closed without the organization's rules and check the way again before acting; unreadable
+  hook input denied for tool calls; both path fields of a write; more protected names; hooks always from the plugin.
+  Tests: `connector/tests/`, `templates/project-plugin/server/tests/`
+
+## 6. Docs and release
+
+- [x] 6.1 Decision 20; AGENTS.md; architecture, hooks, barriers, configuration, IT guide, compliance, README; sources;
   hypotheses H27–H35 and H16; run-the-validation. Tests: the docs check, `test_skill.py`
-- [x] 5.2 CHANGELOG 0.4.0
-- [x] 5.3 `python tools/test.py`, `python tools/build.py` on the example configuration, docs check, `openspec validate
+- [x] 6.2 CHANGELOG 0.4.0
+- [x] 6.3 `python tools/test.py`, `python tools/build.py` on the example configuration, docs check, `openspec validate
   unified-claude`
 
 ## Workflow follow-up

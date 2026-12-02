@@ -49,7 +49,7 @@ python tools\build.py --all             # the configuration and every variant, e
 | Key | Default | What it does |
 |---|---|---|
 | `uv` | `uv` | Command that starts the connector and the hooks: a command name found on the `PATH`, never a path, which the build refuses. The hooks also run in Anthropic's cloud machine of every task of the unified experience, where the uv is Anthropic's and a path of this computer does not exist; the tool-call hook would then block Claude's own tools in every chat. Put IT's uv on the system `PATH` ([installing uv](#installing-uv-in-an-organization)). |
-| `connector_source` | `bundled` | `bundled`: the connector ships inside the zip. `path`: it runs from `connector_path` (development only). Any other value is an error. |
+| `connector_source` | `bundled` | `bundled`: the connector ships inside the zip. `path`: it runs from `connector_path` (development only); the zip still carries a copy, from which the hooks always run, since a folder of this computer does not exist in the cloud machine. Any other value is an error. |
 | `connector_path` | — | Folder of the connector source; required when `connector_source` is `path`. |
 | `plugin_name` | `eunomai-business` | The plugin's name: what people install and see, the prefix of its tools (`mcp__plugin_<name>_<name>__<tool>`) and skills (`<name>:specialist`), its folder on each computer (`%LOCALAPPDATA%\<name>`), its default workspaces folder and the start of every e-mail subject it prepares. 1 to 40 lowercase ASCII letters, digits and hyphens. See [several plugins on one computer](#several-plugins-on-one-computer). |
 | `plugin_description` | eunomai-business's own | What the plugin is for, in the list of plugins. Up to 300 characters. |
@@ -311,7 +311,7 @@ Set by the plugin from the build; listed so nothing is hidden. Users never set t
 | `EUNOMAI_PLATFORM` | `platform`: whose API opens pull requests and reads their reviews. An unknown or unsupported one stops the connector as it starts |
 | `EUNOMAI_PROVIDERS` | The `providers` object, as JSON |
 | `EUNOMAI_WORKSPACES_ROOT` | `workspaces_root` |
-| `EUNOMAI_POLICY` | The organization's deny rules (`policy.json` in the plugin), which the workspace tools apply as the guard does; without it, the `policy.json` beside the bundled connector |
+| `EUNOMAI_POLICY` | The organization's deny rules (`policy.json` in the plugin), which the workspace tools apply as the guard does; without it, the `policy.json` beside the bundled connector. If neither can be read, the workspace tools change nothing |
 | `EUNOMAI_DIAGNOSTICS` | `1` or `0`, from `diagnostics` |
 | `EUNOMAI_SUPPORT_EMAIL` | `support_email` |
 | `EUNOMAI_SPECIALIST` | The specialist's settings, as JSON |

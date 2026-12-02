@@ -212,17 +212,19 @@ the connector's workspace tools (`workspace_files`, `workspace_read`, `workspace
 | The workspace must be one the connector cloned and registered, and its folder must still be the registered one: a workspace folder replaced by a link is refused | The register is the connector's, outside the sandbox's reach |
 | Every path is relative and valid on Windows: no drive, UNC path, `~`, `..`, device name, stream (`a:b`), control character, or name Windows would trim; at most 400 characters | A path from the model cannot name the rest of the computer |
 | Every link or junction on the way, the file itself included, is refused, never followed, and the resolved path must stay inside; a file with more than one hard link is not changed | A link planted in the workspace cannot lead a write elsewhere |
-| `.git` is never read, listed or written. Writing, editing or moving onto the project's context (`AGENTS.md`, `CLAUDE.md`), its declaration (`.eunomai/`), Claude's configuration (`.claude/`, `.mcp.json`), continuous integration, an executable or an 8.3 short name is refused, by the same rule as the file guard, regardless of case; so is a path the organization's `Edit` rules deny. Removing or moving away an executable is allowed, as cleanup; never the context or the configuration. A move never overwrites | The same files the file guard and the save protect, decided where the disk is, not from the text of a call |
+| `.git` is never read, listed or written. Writing, editing or moving onto the project's context (`AGENTS.md`, `CLAUDE.md`), its declaration (`.eunomai/`), Claude's configuration (`.claude/`, `.mcp.json`), continuous integration, what runs on its own when a computer opens or installs the project (`.vscode/`, `.husky/`, `.npmrc`), submodules (`.gitmodules`), an executable or an 8.3 short name is refused, by the same rule as the file guard, regardless of case; so is a path the organization's `Edit` rules deny. Those rules come from the build's `policy.json`: if it cannot be found or read, no file is changed and IT gets the report. Removing or moving away an executable is allowed, as cleanup; never the context or the configuration. A move never overwrites | The same files the file guard and the save protect, decided where the disk is, not from the text of a call |
 | Text only, UTF-8, no NUL. A write keeps a file's line endings (LF or CRLF) and byte order mark; a read returns `\n` lines and says which the file had | Files go in as the person's project has them |
 | Limits: a write 512 KB per file, 2 MB and 50 files per call; a read 100 KB per file and 200 KB per call, the rest named as not read and why; a listing 2,000 files, skipping `.git`, environments, caches and build output by name | A call cannot fill the disk or the conversation |
 | One operation at a time per workspace, with the version tools; each file is written to a temporary file beside it and then replaced | A save never sees a half-written file |
+| Right before writing, replacing, removing or moving, the way is checked again and the real place of the temporary file, the file or its folder must still be inside | A link put in the way after the first checks stops the change |
 | They write files and never run them | Nothing runs on the computer but the preview and the tests ([decision 7](decisions.md#7--nothing-runs-on-the-users-computer-except-a-preview-it-turns-on)) |
 
 What they write is still saved by `version_save`, which checks everything again before it reaches the repository.
 These checks run in the connector, so they hold whether or not a hook ran. A project plugin's own deny rules are not
-among them: the connector does not know them. A file over 100 KB cannot be read through them yet (no line ranges).
-Between the check for links and the write a link could still be planted in the workspace; the write goes through a
-temporary file replaced inside the checked folder, and `version_save` checks everything again, but the gap is open.
+among them: the connector does not know them, and the project plugin's hook checks every path these tools name; where
+hooks do not run (H35), a project's rules do not hold for them. A file over 100 KB cannot be read through them yet (no
+line ranges). A link planted between the last check and the replace, a moment, could still lead it elsewhere;
+`version_save` checks everything again. There is no limit on how much they write over many calls.
 
 ### What `.git` can change
 
@@ -339,8 +341,8 @@ Said plainly, so nobody relies on it for these:
   reports, not documentation (H29). A tool renamed or added is denied until it is listed, so the risk is a refusal,
   not a way in; but a tool on the list whose behaviour changed would pass until the list is checked again.
 - **What the link lets Claude read.** `device_list_dir` and `device_stage_files` read on the computer, within what the
-  link reaches, and the copy goes to the cloud machine. Reads are not ruled here; what the person connects to the link
-  is theirs to choose.
+  link reaches, and the copy goes to the cloud machine; a `.git` folder is refused, but other files the person keeps,
+  such as a `.env`, are not. What the person connects to the link is theirs to choose.
 - **Sessions where hooks do not run.** A community report says plugin hooks do not run in some interactive sessions
   of the Windows app's "legacy mode" (H35). There the computer's own tools are not refused by the guard; the
   workspace tools' checks and the save's still hold, as they run in the connector.

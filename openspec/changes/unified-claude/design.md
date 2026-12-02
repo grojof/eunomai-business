@@ -35,8 +35,8 @@ any form (that would take a new decision answering decision 7); ruling other MCP
   (H31).
 - [Team documentation mentions only folders and applications] → whether plugins' local servers are relayed on Team is
   H27, observed on 2026-12-02.
-- [A project plugin's own deny rules do not reach `workspace_write`] → the connector does not know them; they still
-  reach Claude's own tools through the project plugin's hook.
+- [The connector does not know a project plugin's own deny rules] → the project plugin's hook checks every path the
+  workspace tools name; where hooks do not run (H35) they do not hold for those tools.
 - [A file over 100 KB cannot be read with `workspace_read`: no line ranges yet] → said in the answer (`not_read`).
 - [Between the check for links and the write, a link could be planted (a time-of-check gap)] → the write goes through
   a temporary file and a replace inside the checked folder, and `version_save` checks everything again; still open.
