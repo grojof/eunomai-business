@@ -1,7 +1,7 @@
 ---
 type: decision
 title: Decisions
-description: "Why eunomai-business is built the way it is: a local connector, public sign-in clients, git without Git, configuration at build time, no project rules, no technical problem left to the user, nothing run on the user's computer, a project context that belongs to IT, a runtime IT provides, projects that bring their own capabilities, project plugins made from a template, organization rules in Claude Code's permission syntax, one recommended stack, its visual layer with a base application to clone, new projects that IT creates from a request, an application's knowledge kept in its repository, by kind, the newest Python with full support, a version that is one person's, and projects that may be static."
+description: "Why eunomai-business is built the way it is: a local connector, public sign-in clients, git without Git, configuration at build time, no project rules, no technical problem left to the user, nothing run on the user's computer, a project context that belongs to IT, a runtime IT provides, projects that bring their own capabilities, project plugins made from a template, organization rules in Claude Code's permission syntax, one recommended stack, its visual layer with a base application to clone, new projects that IT creates from a request, an application's knowledge kept in its repository, by kind, the newest Python with full support, a version that is one person's, projects that may be static, and tasks in the cloud that reach the computer through Claude Desktop, only by the connector."
 tags: [decisions, architecture]
 audience: [it, developers]
 related: [architecture.md, sources.md]
@@ -22,10 +22,11 @@ and browser; hence the [barriers](barriers.md).
   would have to be published to the internet or reached through an MCP tunnel, which is Enterprise-only, by request
   and in research preview ([sources](sources.md#plugins-connectors-and-extensions)). And a remote server cannot act
   on the workspace folder on the user's computer.
-- **Requires:** the desktop app open, Cowork tasks on the user's computer, and uv on every computer, deployed by
-  IT ([decision 9](#9--it-provides-the-runtime-the-plugin-carries-everything-else)). A task in the cloud cannot reach
-  the connector, the workspace folders or internal git servers, so the plugin refuses it
-  ([barriers](barriers.md#between-claudes-sandbox-and-the-computer)).
+- **Requires:** the desktop app open and uv on every computer, deployed by IT
+  ([decision 9](#9--it-provides-the-runtime-the-plugin-carries-everything-else)). A task in the cloud reaches the
+  connector, the workspace folders and internal git servers through Claude Desktop, with the computer linked
+  ([decision 20](#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop), which replaces the refusal of
+  the cloud this decision made).
 
 ## 2 · Public sign-in clients, tokens encrypted per user
 
@@ -131,6 +132,9 @@ not stop code written to do harm. An organization that turns this on accepts tha
 - **Consequence:** the specialist builds real screens early instead of a prototype where it can show them
   ([guided flows](guided-flows.md)).
 - **To validate:** on a business user's computer, in Cowork ([H22](validation/hypotheses.md)).
+- **In a task in the cloud** this still holds: the linked computer's shell and file tools are denied, and the
+  workspace's files change only through the connector, which writes them and never runs them
+  ([decision 20](#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)).
 - **Set aside for now:** Claude Managed Agents with self-hosted sandboxes, which runs the tools on the
   organization's own servers. It uses the API with an API key, so its use would be paid through the API, apart
   from the subscription (the pages read state no price); it has no user interface, so one would have to be built;
@@ -513,3 +517,74 @@ would need one.
 **Consequence:** connectors before 0.3.0 read `static` as an unknown key and allow no code; the plugin is updated
 everywhere before a project declares it. The kind is asked when a new project is understood, travels as a fixed line
 of the request, and IT sets it with `tools/new_project.py --static`.
+
+## 20 · A task in the cloud reaches the computer through Claude Desktop
+
+**Context.** In the unified Claude experience, on by default for Team since 2026-12-01, every task runs in a virtual
+machine in Anthropic's cloud ("there's no option to run them locally"). It reaches the person's computer only through
+Claude Desktop, open on that computer, with the computer linked to the chat (**+ > Devices**) and the owner setting
+*Computer access* on ([sources](sources.md#the-unified-claude-experience)). Claude Desktop starts the plugin's
+connector on the computer, as before, and relays its tools to the task. The link also offers tools of its own: a
+shell on the computer, tools that put files there, a request for a folder's access, a listing, and a browser pane.
+Those would act with the person's rights, outside every barrier of the connector. Separate chat and Cowork retire on
+2027-02-01, so refusing the cloud, as decision 1 did, would leave the plugin doing nothing.
+
+**Decision.** A task in the cloud is accepted, and it touches the person's computer only through the connector.
+
+| What | How |
+|---|---|
+| A workspace's files | Read and changed only with the connector's workspace tools: `workspace_files`, `workspace_read`, `workspace_search`, `workspace_write`, `workspace_edit`, `workspace_delete`, `workspace_move`. The connector checks on the computer itself that the path stays inside the workspace (no link or junction is followed), that it is not a protected file (`AGENTS.md`, `CLAUDE.md`, `.git`, Claude's and the project's configuration, continuous integration, executables) nor one the organization's `Edit` rules deny, and that it is within the size limits ([barriers](barriers.md#a-workspaces-files-through-the-connector)) |
+| Versions, the preview, tests on the computer, sign-in | The connector's tools, unchanged |
+| What the linked computer relays | MCP servers' tools through the link: the connector's pass by their exact names; other servers' (the browser pane `Claude_Browser__*`, other plugins, project plugins, the person's own) pass, as on the computer, unless the name is the computer's own under a server's or hands the browser pane a file of the computer. The computer's own tools: only an exact list passes, those that only read or copy its files into the cloud machine (`get_device_info`, `device_list_dir`, `list_devices`, `device_stage_files`) and Claude's own stores (artifacts, project memory). Every other one is denied, with a reason that says what to use instead: `device_bash`, `device_commit_files`, `device_request_folder_access`, `device_request_delete_permission`, computer use (`computer_*`) and any of its tools the guard does not know ([the list](hooks.md#what-the-linked-computer-relays)) |
+| How the guard decides | By the tool's name, never by `CLAUDE_CODE_REMOTE` or any other variable that says where the task runs |
+| Claude's own tools (Write, Edit, Bash, the sandbox shell) | In a task in the cloud they act on Anthropic's machine, where nothing of the person's is, so they cannot harm the computer. The guard still checks them as before: by name they are the tools that, in Cowork on the computer and in Claude Code, write on the computer |
+| The hooks | Run in the cloud machine too, with any Python 3.10 or later uv finds there and never a download, and uv quiet, so the guard's reason is what Claude Desktop shows |
+| The person | Uses «Claude» in Claude Desktop, with the computer linked and the app open. IT keeps *Computer access* on |
+
+**What stays from decisions 1 and 7.**
+
+| Decision | What holds | What changes |
+|---|---|---|
+| [1](#1--a-local-connector-on-the-users-computer) | The connector is local, on the person's computer, started by Claude Desktop; no remote connector | A task in the cloud is no longer refused |
+| [7](#7--nothing-runs-on-the-users-computer-except-a-preview-it-turns-on) | The only thing that runs on the person's computer is the preview, and the tests, through the connector, off by default, with two keys | Nothing: the linked computer's shell is denied, and the workspace tools write files, never run them |
+
+**Why.**
+
+| Reason | Evidence |
+|---|---|
+| A task cannot run on the computer any more | "If you have the new Claude experience, tasks run in the cloud, and there's no option to run them locally" ([sources](sources.md#the-unified-claude-experience)) |
+| The connector is reached from the cloud | 2026-12-02, on a Team computer: Claude Desktop started the plugin's connector and relayed its 23 tools to a session in the cloud ([sources](sources.md#measured-on-real-installations)) |
+| The linked computer's shell runs anything on the computer | `device_bash` runs `bash -c` in a Linux machine on the person's computer with the connected folders mounted writable, and `device_commit_files` writes to the disk (observed in Claude Desktop's app bundle, [sources](sources.md#measured-on-real-installations)). Decision 7 allows one thing to run there, and it is not this |
+| Checks on the computer cannot be fooled by what the text of a call hides | The connector resolves links, knows the register of workspaces and sees the real disk; a hook in the cloud sees only the text of a call |
+| A name is what every hook receives | A variable says where the hook runs, not where the tool acts; one tool name means one thing everywhere |
+| The connector's checks hold even without a hook | A community report says plugin hooks do not run in some sessions of the Windows app's "legacy mode" (H35): the workspace tools check on the computer whatever happened before the call |
+| Claude's own tools in the cloud cannot reach the computer | They act on Anthropic's machine; the computer is reached only by the link's tools and the connector |
+
+**Rejected:**
+
+| Alternative | Why not |
+|---|---|
+| Keep refusing the cloud | The plugin would do nothing for anyone from 2027-02-01 |
+| Check the linked computer's shell and file tools by the text of their input | An independent review of a first version found it could be bypassed: a command that shows no folder, a mounted path, a link to a workspace, a check that relied on `CLAUDE_CODE_REMOTE`, only `device_*` names covered, and `device_bash` running anything the text did not reveal |
+| Let the linked computer's shell through for reading | A shell that may read may also write; telling them apart by text is what failed above |
+| Decide by `CLAUDE_CODE_REMOTE` | It says where the hook runs, not what a tool touches, and nothing documents it for this experience |
+| Let unknown tools of the computer through until they are documented | One could write anywhere on the computer |
+| A remote connector | Decision 1's reasons hold: internal servers would have to reach the internet, and a remote server cannot act on the workspace on the computer |
+
+**Open (checked in [validation](validation/hypotheses.md)).** Relaying a plugin's local connector to a Team task was
+seen on 2026-12-02, while the Team article names only folders and applications for a linked computer (H27). The
+names of the linked computer's tools and what they do were observed in Claude Desktop's app bundle and logs, not
+documented (H29). Whether hooks run in every kind of session is H35. That
+the workspace tools write on the computer and refuse what they must (H32), that the link's other tools are denied with
+a reason the person sees (H33), and that the hooks start in the cloud machine without a download (H34) are still to
+see in a real chat.
+
+**Consequences:**
+
+| Consequence | For whom |
+|---|---|
+| A task in the cloud has no folder of the workspace: the workspace is named in each call | The skills |
+| Hooks run in every chat of the unified experience, so for the people who have the plugin the linked computer's shell, its writes to the disk, the widening of its permissions and computer use are unavailable in every chat, not only in the plugin's; and the organization's `Bash` rules reach Claude's own shell in every chat's cloud machine | The organization, before making the plugin Required |
+| Other MCP servers' tools the link relays (other plugins, project plugins, the person's own servers, the browser pane) pass, as on the computer: only the computer's own tools are ruled | Project plugins (H27) |
+| A project plugin's own deny rules reach Claude's own tools, not the workspace tools, which apply the connector's fixed rules and the organization's `Edit` rules | Project plugins |
+| Opening the linked computer's shell would take a new decision, which would have to answer decision 7 | Any organization |

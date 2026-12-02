@@ -6,7 +6,8 @@ description: Stage 4, Build, of the {{PLUGIN}} specialist. Load it only when the
 # 4 · Build
 
 Only when `specialist_settings` allows code in this workspace, and only with its technologies. Everything runs in
-your sandbox.
+your sandbox; every file you create or change goes to the workspace with the workspace tools, in the same step, as
+`specialist` says under *A workspace's files*.
 
 ## Before writing code
 
@@ -108,7 +109,8 @@ your sandbox.
   yes. Then `app_preview(workspace)`; while it says `starting`, call it
   again in the same turn, without replying: if the turn ends first the preparation ends with it, and it starts over.
   If you must reply, say that plainly. With `ready`, it is open in their browser; add in one line that they can also
-  see the same address inside Cowork, and if they ask, open it there with Cowork's own browser. Show `user_message`, in every turn it is asked for: the same version answers the one running,
+  see the same address inside Claude, and if they ask, open it there with Claude's own browser. Never open the
+  address from the cloud machine: it is not their computer. Show `user_message`, in every turn it is asked for: the same version answers the one running,
   with the time it has left. `audit_refused` with `newer_on_main` true: `workspace_update`, then `app_preview` again,
   before offering anything else. Any other answer: show `user_message`, and do not offer it again in this task.
   `app_preview_stop(workspace)` when they say stop, whichever task started it, and show what it says: only `stopped`
@@ -132,9 +134,11 @@ your sandbox.
   fail tests that are right.
 - **By files, not the whole suite.** A sandbox command ends after a few minutes whatever it was doing. Run the files
   of what changed, and the rest in groups of files that fit. The whole suite belongs to `app_tests`.
-- **Nothing left in the workspace.** The sandbox cannot delete a file there. Send caches elsewhere
-  (`RUFF_CACHE_DIR`, `MYPY_CACHE_DIR`, pytest's `-p no:cacheprovider`), and write a file under its final name:
-  to remove one, the user is asked.
+- **Nothing left in the workspace.** Where your sandbox sees the workspace folder (Cowork on the computer), it
+  cannot delete a file there. Send caches elsewhere (`RUFF_CACHE_DIR`, `MYPY_CACHE_DIR`, pytest's
+  `-p no:cacheprovider`), and write a file under its final name; one that must go, `workspace_delete`.
+- **In a chat in the cloud** the sandbox holds a copy: before running tests there, make sure every file the tests
+  read is the workspace's, from `workspace_read`, and that every change made there is in the workspace too.
 
 ## Done
 

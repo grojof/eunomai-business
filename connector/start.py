@@ -1,6 +1,6 @@
 """Starts one of the connector's programs with its Python environment outside the plugin's folder.
 
-    uv run --no-project --no-config --managed-python --python <version> <connector>/start.py <plugin> <program> [arguments]
+    uv -q run --no-project --no-config --managed-python --python <version> <connector>/start.py <plugin> <program> [arguments]
 
 <version> is the one in .python-version beside this file, which the build writes into the plugin's commands.
 
@@ -13,6 +13,12 @@ folder too, with the standard library alone, and waits for the program: its inpu
 
 An environment nobody has started for a week is removed once nothing runs from it: it is first renamed, which Windows
 refuses while any of its files is in use.
+
+uv runs quiet (`-q`): Claude Desktop shows a hook's standard error when it stops something, and a warning of uv's
+there (one seen in the cloud) would hide the guard's reason. In a task in the cloud the hooks, which need only the
+standard library, run here without the connector's environment: they run in every chat there, on a machine that
+starts empty, and installing the connector's packages for each would be slow and, when it failed, would block every
+tool the guard covers.
 """
 
 import hashlib
@@ -36,7 +42,8 @@ PYTHON = (HERE / ".python-version").read_text(encoding="utf-8").strip()
 if not re.fullmatch(r"3\.\d{1,2}", PYTHON):  # it goes into uv's command line
     raise SystemExit(f"{HERE / '.python-version'} must hold one version such as 3.14")
 """The connector's Python, in one place for the build, this file and the tests (docs/decisions.md, decision 17)."""
-UV_ARGUMENTS = ["run", "--frozen", "--no-dev", "--no-config", "--system-certs", "--managed-python", "--python", PYTHON]
+UV_ARGUMENTS = ["-q", "run", "--frozen", "--no-dev", "--no-config", "--system-certs", "--managed-python", "--python",
+                PYTHON]
 
 
 def environments(plugin: str) -> Path:
@@ -104,11 +111,35 @@ def command(program: str, arguments: list[str]) -> list[str]:
     return [uv(), *UV_ARGUMENTS, "--project", str(HERE), program, *arguments]
 
 
+def in_the_cloud() -> bool:
+    """As eunomai_business.guard.in_the_cloud."""
+    return (os.environ.get("CLAUDE_CODE_REMOTE", "").strip().lower() == "true"
+            or bool(os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID", "").strip()))
+
+
+HOOKS = {"eunomai-business-guard": "guard", "eunomai-business-hook": "hook"}
+"""The hooks' programs and their modules, which use the standard library only."""
+
+
+def hook_here(program: str, arguments: list[str]) -> int:
+    """A hook in this process, from the connector's source, with its arguments as its own command line."""
+    sys.path.insert(0, str(HERE / "src"))
+    module = __import__(f"eunomai_business.{HOOKS[program]}", fromlist=["main"])
+    sys.argv = [program, *arguments]
+    try:
+        module.main(arguments) if program == "eunomai-business-guard" else module.main()
+    except SystemExit as done:
+        return done.code if isinstance(done.code, int) else 0 if done.code is None else 1
+    return 0
+
+
 def main(argv: list[str]) -> int:
     if len(argv) < 2 or not PLUGIN_NAME.match(argv[0]) or argv[1] not in PROGRAMS:
         print(f"usage: start.py <plugin> <{'|'.join(PROGRAMS)}> [arguments]", file=sys.stderr)
         return 2
     plugin, program, arguments = argv[0], argv[1], argv[2:]
+    if program in HOOKS and in_the_cloud():
+        return hook_here(program, arguments)
     folder = Path(os.environ[OVERRIDE]) if os.environ.get(OVERRIDE) else environment(plugin)
     mark_used(folder)
     if program == "eunomai-business":  # once a session, not on every hook

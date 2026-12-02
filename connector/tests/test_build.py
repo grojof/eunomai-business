@@ -27,12 +27,15 @@ def test_without_diagnostics_only_the_guard_and_no_validation_skills(tmp_path):
     hooks = json.loads((tmp_path / "eunomai-business" / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
     assert list(hooks) == ["SessionStart", "UserPromptSubmit", "PreToolUse"]  # the guard alone, on three events
     assert all(len(entries) == 1 for entries in hooks.values())
-    guard_command = 'eunomai-business-guard --plugin eunomai-business --policy "${CLAUDE_PLUGIN_ROOT}/policy.json"'
-    assert all(e[0]["hooks"][0]["command"].endswith(guard_command) for e in hooks.values())
+    guard_command = 'eunomai-business-guard --plugin eunomai-business --event {} --policy "${{CLAUDE_PLUGIN_ROOT}}/policy.json"'
+    assert all(e[0]["hooks"][0]["command"].endswith(guard_command.format(event)) for event, e in hooks.items())
     assert all('"${CLAUDE_PLUGIN_ROOT}/connector/start.py" eunomai-business eunomai-business-guard' in
                e[0]["hooks"][0]["command"] and "--project" not in e[0]["hooks"][0]["command"] for e in hooks.values())
     guard = hooks["PreToolUse"][0]
     assert "Write" in guard["matcher"] and "mcp__workspace__bash" in guard["matcher"]
+    # every tool of a linked computer, as a task in the cloud names it, before and after it is linked
+    assert {"^mcp__remote-devices__", "^enable__mcp__remote-devices__", "^mcp__claude-device__"} <= set(
+        guard["matcher"].split("|"))
     assert guard["hooks"][0]["onFailure"] == "block"  # a guard that cannot run stops the write
     assert not any(n.startswith("skills/validate-") for n in names)
     assert "skills/specialist/SKILL.md" in names and "skills/specialist-specify/SKILL.md" in names
@@ -41,13 +44,18 @@ def test_without_diagnostics_only_the_guard_and_no_validation_skills(tmp_path):
     mcp = json.loads((tmp_path / "eunomai-business" / ".mcp.json").read_text(encoding="utf-8"))
     assert mcp["mcpServers"]["eunomai-business"]["env"]["EUNOMAI_DIAGNOSTICS"] == "0"
     args = mcp["mcpServers"]["eunomai-business"]["args"]
-    assert args[:2] == ["run", "--no-project"] and "--no-config" in args and "--system-certs" in args
+    # quiet: a warning of uv's on standard error hid the guard's reason in the cloud
+    assert args[:3] == ["-q", "run", "--no-project"] and "--no-config" in args and "--system-certs" in args
     assert "--managed-python" in args  # uv's own Python, never whatever the computer has
     assert "alwaysLoad" not in mcp["mcpServers"]["eunomai-business"]  # an organization's choice, off by default
     python = (ROOT / "connector" / ".python-version").read_text(encoding="utf-8").split()[0]
     assert args[args.index("--python") + 1] == python  # one place for the connector's Python (decision 17)
     commands = [h["command"] for e in hooks.values() for h in e[0]["hooks"]]
-    assert all(f"--managed-python --python {python} " in command for command in commands)
+    # The hooks need only the standard library: any Python 3.10 or later, uv's own first, never a download. In a task in
+    # the cloud the VM cannot download uv's Python, and uv's error (exit 2) would block every message.
+    assert all('--python-preference managed --python ">=3.10" ' in command for command in commands)
+    assert not any("--managed-python" in command for command in commands)
+    assert all(command.startswith("uv -q run --no-project ") for command in commands)
     assert args[-3:] == ["${CLAUDE_PLUGIN_ROOT}/connector/start.py", "eunomai-business", "eunomai-business"]
     assert "connector/start.py" in names and "connector/.python-version" in names
     assert "connector/uv.lock" in names and "connector/sbom.cdx.json" in names
@@ -62,13 +70,27 @@ def hook_command(cfg: dict, tmp_path) -> str:
 
 
 def test_hook_command_is_bare_so_every_shell_runs_it(tmp_path):
-    assert hook_command(dict(EXAMPLE, diagnostics=True), tmp_path).startswith("uv run --no-project ")
+    assert hook_command(dict(EXAMPLE, diagnostics=True), tmp_path).startswith("uv -q run --no-project ")
+    hooks = json.loads((tmp_path / "eunomai-business" / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    assert all(h["command"].startswith("uv -q run ") for entries in hooks.values() for e in entries for h in e["hooks"])
     assert (tmp_path / "eunomai-business" / "skills" / "validate-setup" / "SKILL.md").exists()
 
 
-def test_a_uv_path_with_spaces_is_quoted(tmp_path):
-    cfg = dict(EXAMPLE, diagnostics=True, uv=r"C:\Users\Some One\.local\bin\uv.exe")
-    assert hook_command(cfg, tmp_path).startswith('"C:/Users/Some One/.local/bin/uv.exe" run --no-project ')
+@pytest.mark.parametrize("uv", [r"C:\Users\Some One\.local\bin\uv.exe", "C:/Program Files/uv/uv.exe", "D:uv.exe",
+                                r"\\server\tools\uv.exe", "/usr/local/bin/uv", "~/.local/bin/uv", "uv run", 'uv"', "", 5])
+def test_uv_is_a_command_name_never_a_path_of_one_computer(uv):
+    """Review finding M3: the hooks run in Anthropic's cloud machine too, in every task of the unified experience. A
+    path of the person's computer does not exist there, and the tool-call hook, which blocks when it cannot run, would
+    stop Claude's own tools in every chat; so the build refuses it, as it refuses anything but a bare command."""
+    assert any(error.startswith("uv must be a command name") for error in build.validate(dict(EXAMPLE, uv=uv)))
+
+
+@pytest.mark.parametrize("uv", ["uv", "uv.exe", "uv-0.13"])
+def test_a_uv_command_name_goes_into_every_command_as_it_is(tmp_path, uv):
+    assert build.validate(dict(EXAMPLE, uv=uv)) == []
+    assert hook_command(dict(EXAMPLE, diagnostics=True, uv=uv), tmp_path).startswith(f"{uv} -q run --no-project ")
+    mcp = json.loads((tmp_path / "eunomai-business" / ".mcp.json").read_text(encoding="utf-8"))
+    assert mcp["mcpServers"]["eunomai-business"]["command"] == uv
 
 
 def test_built_text_files_use_lf(tmp_path):
@@ -178,10 +200,12 @@ def test_every_command_takes_the_connectors_python_from_one_place(tmp_path, monk
     monkeypatch.setattr(build, "connector_python", lambda: "3.99")
     build.build(dict(copy.deepcopy(EXAMPLE), diagnostics=True), tmp_path)
     plugin = tmp_path / "eunomai-business"
-    commands = [json.dumps(json.loads((plugin / ".mcp.json").read_text(encoding="utf-8")))]
-    commands.append((plugin / "hooks" / "hooks.json").read_text(encoding="utf-8"))  # diagnostics' hooks merged in
-    assert all('"--python", "3.99"' in text or "--python 3.99 " in text for text in commands)
-    assert not re.search(r"--python\"?,? \"?3\.(?!99)", "".join(commands))
+    connector = json.dumps(json.loads((plugin / ".mcp.json").read_text(encoding="utf-8")))
+    hooks = (plugin / "hooks" / "hooks.json").read_text(encoding="utf-8")  # diagnostics' hooks merged in
+    assert '"--python", "3.99"' in connector and not re.search(r'"--python", "3\.(?!99)', connector)
+    # The hooks run the standard library only, with any Python 3.10 or later: never the connector's pinned one, which a
+    # task in the cloud would have to download (decision 20).
+    assert "3.99" not in hooks and hooks.count('--python-preference managed --python \\">=3.10\\"') == 5
 
 
 def test_a_python_version_file_that_is_not_one_version_stops_the_build(tmp_path, monkeypatch):
@@ -271,11 +295,12 @@ def test_an_organization_names_its_plugin_everywhere_the_plugin_is_named(tmp_pat
     assert server["acme-apps"]["env"]["EUNOMAI_PLUGIN"] == "acme-apps"
     assert server["acme-apps"]["env"]["EUNOMAI_WORKSPACES_ROOT"] == "~/acme-apps-workspaces"
     hooks = json.loads((folder / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-    assert all("--plugin acme-apps --policy" in entries[0]["hooks"][0]["command"] for entries in hooks.values())
+    assert all(f'--plugin acme-apps --event {event} --policy' in entries[0]["hooks"][0]["command"]
+               for event, entries in hooks.items())
     skills = {path: path.read_text(encoding="utf-8") for path in (folder / "skills").rglob("*.md")}
     assert not [path for path, text in skills.items() if "{{" in text or "eunomai-business" in text]
     specialist = skills[folder / "skills" / "specialist" / "SKILL.md"]
-    assert "`mcp__plugin_acme-apps_acme-apps__<tool>`" in specialist and "`acme-apps:specialist-<stage>`" in specialist
+    assert "`acme-apps__<tool>`" in specialist and "`acme-apps:specialist-<stage>`" in specialist
 
 
 def test_a_set_workspaces_root_is_kept_whatever_the_name(tmp_path):
@@ -333,3 +358,30 @@ def test_loading_the_connector_upfront_is_the_organizations_choice(tmp_path):
     assert mcp["mcpServers"]["eunomai-business"]["alwaysLoad"] is True
     assert any("connector_always_load must be true or false" in error
                for error in build.validate(dict(copy.deepcopy(EXAMPLE), connector_always_load="yes")))
+
+
+def test_the_connectors_workspace_tools_read_the_rules_the_guard_reads(tmp_path):
+    """workspace_write and the other file tools refuse what the organization's Edit rules deny, from the same
+    policy.json: named in the connector's environment, and beside the bundled connector when that is not expanded."""
+    build.build(dict(EXAMPLE, deny=[{"rule": "Edit(/data/raw/**)", "reason": "raw data is imported"}]), tmp_path)
+    plugin = tmp_path / "eunomai-business"
+    mcp = json.loads((plugin / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["eunomai-business"]
+    assert mcp["env"]["EUNOMAI_POLICY"] == "${CLAUDE_PLUGIN_ROOT}/policy.json"
+    module = plugin / "connector" / "src" / "eunomai_business" / "workspace_io.py"
+    assert (module.resolve().parents[3] / "policy.json").is_file()
+
+
+def test_the_hooks_run_from_the_plugin_even_when_the_connector_runs_from_a_folder(tmp_path):
+    """Review finding: with connector_source "path" the hooks named a folder of IT's computer, which does not exist in
+    the cloud machine, and the tool-call hook would block Claude's own tools in every chat."""
+    build.build(dict(EXAMPLE, diagnostics=True, connector_source="path", connector_path=str(ROOT / "connector")), tmp_path)
+    plugin = tmp_path / "eunomai-business"
+    hooks = json.loads((plugin / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    commands = [h["command"] for entries in hooks.values() for e in entries for h in e["hooks"]]
+    assert commands and all('"${CLAUDE_PLUGIN_ROOT}/connector/start.py"' in command for command in commands)
+    assert (plugin / "connector" / "start.py").is_file() and (plugin / "connector" / "src" / "eunomai_business" /
+                                                              "guard.py").is_file()
+    mcp = json.loads((plugin / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["eunomai-business"]
+    assert mcp["args"][-3].endswith("connector/start.py") and not mcp["args"][-3].startswith("${CLAUDE_PLUGIN_ROOT}")
+    events = {event: entries[0]["hooks"][0]["command"] for event, entries in hooks.items()}
+    assert all(f"--event {event}" in events[event] for event in ("SessionStart", "UserPromptSubmit", "PreToolUse"))

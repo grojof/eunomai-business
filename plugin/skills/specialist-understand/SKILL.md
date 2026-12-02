@@ -84,8 +84,8 @@ IT):
 `workspace_list` lists the request under `project_requests` until it is done. When the person says the project
 exists, in this task or a new one:
 
-1. `workspace_clone` it (ask for the address IT gave them only if they did not say it), request its folder, and take
-   steps 3 and 4 of the start of a session.
+1. `workspace_clone` it (ask for the address IT gave them only if they did not say it), request its folder as step 2
+   of the start of a session says (in Cowork only), and take steps 3 and 4.
 2. On the main branch, `version_create(workspace, <the request's name>)`, and create the change as in *When the user
    confirms*, step 2, from the request: `## Why` from `purpose`; `## What Changes` from `first_version`; the README's
    first lines from `purpose` and `users`; the context page from `users`, `today` and `out_of_scope`; the open

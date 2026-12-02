@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "{{UV_COMMAND}} run --no-project --no-config --system-certs --managed-python --python {{PYTHON}} \"{{CONNECTOR}}/start.py\" {{PLUGIN}} eunomai-business-guard --plugin {{PLUGIN}} --policy \"${CLAUDE_PLUGIN_ROOT}/policy.json\"",
+            "command": "{{UV_COMMAND}} -q run --no-project --no-config --system-certs --python-preference managed --python \">=3.10\" \"${CLAUDE_PLUGIN_ROOT}/connector/start.py\" {{PLUGIN}} eunomai-business-guard --plugin {{PLUGIN}} --event SessionStart --policy \"${CLAUDE_PLUGIN_ROOT}/policy.json\"",
             "timeout": 60,
             "onFailure": "continue"
           }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "{{UV_COMMAND}} run --no-project --no-config --system-certs --managed-python --python {{PYTHON}} \"{{CONNECTOR}}/start.py\" {{PLUGIN}} eunomai-business-guard --plugin {{PLUGIN}} --policy \"${CLAUDE_PLUGIN_ROOT}/policy.json\"",
+            "command": "{{UV_COMMAND}} -q run --no-project --no-config --system-certs --python-preference managed --python \">=3.10\" \"${CLAUDE_PLUGIN_ROOT}/connector/start.py\" {{PLUGIN}} eunomai-business-guard --plugin {{PLUGIN}} --event UserPromptSubmit --policy \"${CLAUDE_PLUGIN_ROOT}/policy.json\"",
             "timeout": 60,
             "onFailure": "continue"
           }
@@ -26,11 +26,11 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "^(Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__workspace__bash)$|^mcp__(plugin_{{PLUGIN}}_)?{{PLUGIN}}__",
+        "matcher": "^(Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__workspace__bash)$|^mcp__(plugin_{{PLUGIN}}_)?{{PLUGIN}}__|^mcp__remote-devices__|^enable__mcp__remote-devices__|^mcp__claude-device__",
         "hooks": [
           {
             "type": "command",
-            "command": "{{UV_COMMAND}} run --no-project --no-config --system-certs --managed-python --python {{PYTHON}} \"{{CONNECTOR}}/start.py\" {{PLUGIN}} eunomai-business-guard --plugin {{PLUGIN}} --policy \"${CLAUDE_PLUGIN_ROOT}/policy.json\"",
+            "command": "{{UV_COMMAND}} -q run --no-project --no-config --system-certs --python-preference managed --python \">=3.10\" \"${CLAUDE_PLUGIN_ROOT}/connector/start.py\" {{PLUGIN}} eunomai-business-guard --plugin {{PLUGIN}} --event PreToolUse --policy \"${CLAUDE_PLUGIN_ROOT}/policy.json\"",
             "timeout": 60,
             "onFailure": "block"
           }

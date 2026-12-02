@@ -1,5 +1,84 @@
 # Changelog
 
+## 0.4.0 (2026-12-02)
+
+Tasks in the cloud reach the person's computer through Claude Desktop, and touch it only through the connector
+([decision 20](docs/decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)). The unified
+Claude experience, on by default for Team since 2026-12-01, runs every task in Anthropic's cloud; up to 0.3.0 the
+guard refused any such task, so from now on it would have refused every one. On a Team computer, Claude Desktop
+started the connector and relayed its tools to a task in the cloud, and the guard's refusal was hidden behind a
+warning of uv's.
+
+**Publish this version before people move to «Claude».** Owners keep *Computer access* on; people keep Claude Desktop
+open and link the computer to the chat with **+ > Devices**. `uv` in the configuration must be a command name on the
+system `PATH`: the build now refuses a path.
+
+- **A workspace's files through the connector:** new tools `workspace_files`, `workspace_read` (whole or in parts, by lines), `workspace_search`, `workspace_write`,
+  `workspace_edit`, `workspace_delete` and `workspace_move`, which check on the computer itself that a path stays in
+  the workspace (no link followed), is not a protected file, an executable or a path the organization's `Edit` rules
+  deny, and is within the size limits; text only, line endings kept. The specialist uses them everywhere: in a chat in
+  the cloud nothing of the workspace is in Claude's machine.
+- **The guard decides by the tool's name,** never by `CLAUDE_CODE_REMOTE`. Of what the linked computer relays
+  (`mcp__remote-devices__…`, `enable__mcp__remote-devices__…`, `mcp__claude-device__…`), the connector's tools pass by
+  their exact names, other MCP servers' tools pass as on the computer (other plugins, project plugins, the browser
+  pane), and of the computer's own tools only an exact list passes: those that only read, copy a file into the task, or
+  use Claude's own stores. Its shell (`device_bash`), `device_commit_files`, the requests for wider permissions,
+  computer use and any unknown flat name are denied, with a reason that says what to use instead.
+  Claude's own tools are checked as everywhere; a path is followed through links, and an input the guard cannot read
+  is refused. It never blocks a prompt or a session. Hooks run in every chat, so for people who have the plugin this
+  holds in all their chats, and the organization's `Bash` rules reach Claude's own shell in every chat's cloud
+  machine.
+- **Hooks in the cloud machine:** they run on any Python 3.10 or later uv finds there, never a download (a pinned
+  version could not be downloaded, uv exited 2 and every message was blocked), and uv quiet (`-q`) in every hook and
+  connector command, so the guard's reason is what Claude Desktop shows.
+- **A session that uses the plugin** is told each turn in the cloud that the connector is on the computer, that a
+  workspace changes only through the workspace tools, and how to link the computer when the tools are missing.
+- **The specialist** checks the connector first with `workspace_list`; when it is missing, guides the person step by
+  step to open Claude Desktop and link the computer; never names a fixed prefix for a tool; never works in the cloud
+  machine or with the linked computer's tools instead; opens the preview on the computer, never from the cloud.
+- **Project-plugin template:** its hook checks the same wherever it runs (in the cloud machine no workspace is
+  registered, so it denies nothing there) and refuses input it cannot read; `uv` a command name; `uv -q` in its
+  commands. Its server's tools pass in a linked task, as other servers' do.
+- **After the final review and a validation run on a person's computer:** the search is literal, never a regular
+  expression (one took 16 s on 27 characters and held the connector), and stops after 20 s, 100 MB or 20,000 files,
+  saying so; a read goes a line at a time (two lines of a 20 MB file took 680 MB), each path once, and reads nothing
+  once the call's share is spent; results give the column and the text around the place; lines are counted at `\n`
+  only; `.env` files and files with a second hard link are never read or searched; a line past the end says
+  `past_end`. The diagnostic hook's log records the Python and Claude Code versions and the start time in the cloud
+  too, and `validate-setup` reports H6 as not applicable in a chat in the cloud.
+- **After an independent review of this version:**
+  - a project plugin's hook checks every path eunomai-business's `workspace_write`, `workspace_edit`,
+    `workspace_delete` and `workspace_move` name (both of a move) against the project's rules; they reached Claude's
+    own tools but not those, on the computer too;
+  - of the names the link relays, a server named after computer use or `lcl-`, or with a part that is a device or
+    computer-use tool, is denied; `workspace__bash` is checked as the shell; `enable__…` is compared without case;
+  - `device_stage_files` only with paths, never from a `.git` and never with artifacts; the browser pane never gets
+    `file_upload` or a `file:` address;
+  - the workspace tools change nothing when the organization's rules cannot be found or read, and check the way again
+    right before acting, so a link put there after the checks stops the change;
+  - a tool call whose hook input is not JSON is denied (each hook command names its event); a byte order mark and
+    UTF-8 on any code page are read; both path fields of a write are read, `NotebookEdit`'s `file_path` included (also
+    in `rules.py`, as on 0.3.0);
+  - protected too: `.vscode/`, `.husky/`, `.gitmodules`, `.npmrc`, and `.rdp`, `.iqy`, `.sct`, `.wsc`, `.website`,
+    `.pyw`; `package.json` and `node_modules` are not, since applications need them; device names with superscript
+    digits, `CONIN$`, `CONOUT$` and spaces before the extension are refused;
+  - the hooks always run from the plugin's own copy of the connector, also when the connector runs from
+    `connector_path`. There is no limit on how much the workspace tools write over many calls.
+- **Diagnostics:** the hook log and its SessionStart line say how a session in the cloud started and where the log is;
+  `diag_environment` reports the program that started the connector and whether it started in the system folder.
+  `validate-setup` checks the workspace tools and the link's tools in a chat in the cloud; `validate-git` changes
+  files with the workspace tools.
+- **Validation:** H16 superseded; H27–H35, with step 10 of the guide.
+
+**Found on the way.** An independent review of a first version of this release, which checked the linked computer's
+shell and file tools by the text of their input, found it could be bypassed: a command that shows no folder, a path
+as the link mounts it, a link to a workspace, a check that relied on `CLAUDE_CODE_REMOTE`, only `device_*` names
+covered, and `device_bash` running whatever its text did not reveal. That version was replaced by the exact list and
+the workspace tools before release. The names and behaviour of the linked computer's tools were then observed in
+Claude Desktop 18.19841.1's app bundle and logs; they are not documented (H29). A community report says plugin hooks do
+not run in some sessions of the Windows app's "legacy mode" (H35): the connector's own checks are the protection that
+always applies.
+
 ## 0.3.0 (2026-11-19)
 
 A project may be static: pages exported as files and served behind the sign-in proxy with no application process,

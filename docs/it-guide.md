@@ -29,7 +29,7 @@ flowchart LR
 | Who | Needs |
 |---|---|
 | IT | git, [uv](https://docs.astral.sh/uv/) and the connector's Python through it (`uv python install`, in `connector/`); Edge or Chrome to run a template's browser tests; a clone of this repository and of [eunomai-business-app-base](https://github.com/grojof/eunomai-business-app-base) |
-| People who use it | Claude Desktop with Cowork, on a Team or Enterprise plan, with Cowork on the person's computer (not in the cloud); uv, deployed by IT; nothing else: no git, no Python. See [what users need](configuration.md#what-users-need-on-their-computer) and [installing uv in an organization](configuration.md#installing-uv-in-an-organization) |
+| People who use it | Claude Desktop on a Team or Enterprise plan, open while they work, with the computer linked to their chats in «Claude» (the unified experience, where tasks run in the cloud; the owner keeps *Computer access* on), or Cowork on the computer where it still exists; uv, deployed by IT; nothing else: no git, no Python. See [what users need](configuration.md#what-users-need-on-their-computer) and [installing uv in an organization](configuration.md#installing-uv-in-an-organization) |
 
 ## 2. The git server
 
@@ -69,6 +69,32 @@ The applications themselves never sign people in: their identity proxy does (ste
    it at once, started by `uv` from a hook or from Claude Desktop. Behaviour-based protection can flag that as
    suspicious. Where it does, an exclusion for that folder and uv's cache, or a rule for uv's own signed executable,
    is that team's decision; the folder holds only the locked packages the audit allows.
+6. **For the unified Claude experience** (Team, on by default since 2026-12-01), an Owner checks once:
+
+   | Setting | Why |
+   |---|---|
+   | *Computer access* on | When off, tasks in the cloud cannot use a person's linked computer, and the connector, the workspaces and the preview are there |
+   | Trusted devices, if the organization limits them, include the people's computers | A computer that cannot be linked cannot be reached |
+   | People told to keep Claude Desktop open and to link the computer with **+ > Devices** | The connector starts with Claude Desktop; with it closed a task cannot reach the computer |
+   | `uv` in the configuration is a command name on the system `PATH`, never a Windows path | The hooks also run in Anthropic's cloud machine, on the uv Anthropic puts there; a path of the computer does not exist there, and the build refuses one |
+
+   **Know this before making the plugin Required:** hooks run in every chat of the unified experience, so for a
+   person who has the plugin the linked computer's shell (`device_bash`), its writes (`device_commit_files`), the
+   widening of its permissions and computer use are refused in every chat in «Claude», not only in the plugin's, and
+   the organization's `Bash` rules reach Claude's own shell in every chat's cloud machine. Other MCP servers' tools,
+   other plugins' and project plugins' included, pass as on the computer. A workspace changes only through the
+   connector ([decision 20](decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)).
+
+   **Settings of Claude Desktop that touch this** (from its changelog and app bundle, v18.19841.1;
+   [sources](sources.md#the-unified-claude-experience)):
+
+   | Setting | What it does here |
+   |---|---|
+   | `allowManagedHooksOnly: true` in managed settings | Switches the plugin's hooks off: do not set it |
+   | `allowedWorkspaceFolders` with `mode: ro` | Limits Claude's own file tools on the computer, not the linked computer's shell (`device_bash`): it does not replace the guard |
+   | The organization capability `device_tools_enabled` | Read by the app; no documented switch for it. Ask Anthropic before relying on it |
+   | Hooks in some interactive sessions in the cloud | They do not always run ([anthropics/claude-code#107077](https://github.com/anthropics/claude-code/issues/107077), open; H35): the connector's own checks are what always holds |
+   | A call through the link | The server limits it (`local_mcp_rpc_timeout_ms`, about 60 s). The connector's tools answer within that: a search stops after 20 s; `app_preview` and `app_tests` answer within 40 s with `starting` or `running` and are called again in the same turn, so a 12-minute test run finished through the link in a validation run. That shows many short calls work, not that one call may last longer |
 
 ## 5. The organization's template
 

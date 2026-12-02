@@ -477,11 +477,13 @@ def test_uvicorn_is_not_mistaken_for_uv(tmp_path):
         current.close()
 
 
-def test_a_task_in_the_cloud_is_refused_by_the_guard(monkeypatch):
+def test_a_task_in_the_cloud_asks_for_the_preview_on_the_computer(monkeypatch):
+    """The unified experience runs the task in the cloud; the connector, and so the preview, stay on the person's
+    computer, reached through Claude Desktop (decision 20): the guard lets the preview's tools through, relayed or not."""
     monkeypatch.setenv("CLAUDE_CODE_REMOTE", "true")
     for tool in ("app_preview", "app_preview_stop"):
-        found = guard.decide({"tool_name": f"mcp__plugin_eunomai-business_eunomai-business__{tool}", "tool_input": {}})
-        assert "in the cloud" in found
+        for name in (f"mcp__plugin_eunomai-business_eunomai-business__{tool}", f"mcp__remote-devices__eunomai-business__{tool}"):
+            assert guard.decide({"tool_name": name, "tool_input": {}}) is None
 
 
 def test_the_guard_covers_both_tools():
@@ -490,6 +492,7 @@ def test_the_guard_covers_both_tools():
     matcher = json.loads(template.read_text().replace("{{PLUGIN}}", "eunomai-business"))["hooks"]["PreToolUse"][0]["matcher"]
     assert re.search(matcher, "mcp__plugin_eunomai-business_eunomai-business__app_preview")
     assert re.search(matcher, "mcp__eunomai-business__app_preview_stop")
+    assert re.search(matcher, "mcp__remote-devices__eunomai-business__app_preview")
 
 
 # --- the real thing ------------------------------------------------------------------------------------------------

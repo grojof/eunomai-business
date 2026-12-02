@@ -186,7 +186,7 @@ def test_each_stage_is_a_skill_cowork_can_load_once_a_folder_is_connected():
 def test_a_search_that_finds_no_tool_is_not_a_lost_connection():
     """On 2026-11-03 a search by words missed workspace_clone and the person was told to check their VPN."""
     start = plain(SPECIALIST.split("## Start of every session")[1].split("1. **Sign-in:**")[0])
-    assert "`mcp__plugin_{{PLUGIN}}_{{PLUGIN}}__<tool>`" in start and "`select:`" in start
+    assert "`{{PLUGIN}}__<tool>`" in start and "`select:`" in start and "never a name you assume" in start
     assert "is not a lost connection" in start and "only when a call to one of its tools fails" in start
 
 
@@ -282,3 +282,54 @@ def test_the_life_of_the_main_thing_is_asked_and_its_rules_are_enforced_where_da
     assert "the life of the main thing it keeps" in understand and "what must never happen" in understand
     assert "Every rule the user confirmed is enforced where the data is written" in build
     assert "description=<the summary>" in " ".join(reference("deliver").split())
+
+
+def test_a_task_in_the_cloud_works_on_the_persons_computer_through_the_connector():
+    """The unified Claude experience runs every task in the cloud and reaches the computer through Claude Desktop: the
+    connector and the workspaces stay there, and the cloud machine is never taken for them (decision 20)."""
+    start = plain(SPECIALIST.split("## Start of every session")[1].split("1. **Sign-in:**")[0])
+    assert "**Check the connector first:** `workspace_list`. It changes nothing" in start
+    assert "Never do the work somewhere else instead: not in your own machine, and not with the linked computer's tools"         in start
+    assert "a file written there never reaches the workspace, and a clone or copy there is never the workspace" in start
+    assert "Never open its address from your own machine: in the cloud, its `127.0.0.1` is not their computer" in start
+    assert "Never open the address from the cloud machine" in plain(reference("build"))
+
+
+def test_the_person_is_told_plainly_how_to_link_their_computer():
+    """With Claude Desktop closed or the computer not linked, the connector's tools are missing (H31): the person is
+    guided, step by step, to open the app and link the computer, never told about servers or tools."""
+    missing = plain(SPECIALIST.split("**When the connector is not there**")[1].split("**A workspace's files")[0])
+    assert "1. Open Claude Desktop on your computer, and keep it open while you work" in missing
+    assert "2. In a chat in «Claude»: press **+**, then **Devices**, and choose your computer" in missing
+    assert "close Claude Desktop completely, also from the icon next to the clock" in missing
+    assert missing.index("**Devices**") < missing.index("close Claude Desktop completely") < missing.index("write to IT")
+
+
+def test_a_workspaces_files_change_only_through_the_connectors_workspace_tools():
+    """The linked computer's shell and file tools would act on the computer outside every barrier of the connector;
+    the workspace tools check each path on the computer itself (decision 20)."""
+    files = plain(SPECIALIST.split("**A workspace's files: only with the workspace tools.**")[1].split("1. **Sign-in:**")[0])
+    for tool in ("workspace_files", "workspace_read", "workspace_write", "workspace_edit", "workspace_delete"):
+        assert f"`{tool}`" in files, tool
+    assert "**Never the linked computer's own tools for a workspace**" in files and "are refused" in files
+    assert "every change goes to the workspace with `workspace_write` or `workspace_edit`" in files
+    assert "every file you create or change goes to the workspace with the workspace tools" in plain(reference("build"))
+    git = plain((SKILLS / "validate-git" / "SKILL.md").read_text(encoding="utf-8"))
+    assert "With `workspace_edit`, add one line" in git and "with `workspace_write`, create `validation/hello.md`" in git
+    assert "In a chat in the cloud there is no folder to request: the name is enough" in plain(SPECIALIST)
+
+
+def test_no_skill_names_a_fixed_prefix_or_has_the_linked_computer_write():
+    """The same tool may be called mcp__plugin_..., mcp__remote-devices__... or something else; and only the validation
+    calls a tool of the linked computer, to see it denied."""
+    for skill in SKILLS.rglob("SKILL.md"):
+        text = skill.read_text(encoding="utf-8")
+        assert "mcp__remote-devices" not in text and "mcp__plugin_" not in text, skill
+        if skill.parent.name != "validate-setup":
+            assert "device_" not in text, skill
+    setup = plain((SKILLS / "validate-setup" / "SKILL.md").read_text(encoding="utf-8"))
+    tried = setup.split("10. The linked computer's own tools.")[1].split("11. ")[0]
+    assert "Expect a denial from {{PLUGIN}} that says what to use instead" in tried
+    assert tried.index("Expect a denial") < tried.index("`device_bash`")
+    assert "Do not call the tools that write or widen permissions on the computer (`device_commit_files`" in tried
+    assert setup.count("`device_") == tried.count("`device_")  # nowhere else

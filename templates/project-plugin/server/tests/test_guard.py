@@ -93,16 +93,42 @@ def test_the_hook_only_ever_denies(monkeypatch, capsys, tmp_path, config):
     assert answer["hookSpecificOutput"] == {
         "hookEventName": "PreToolUse", "permissionDecision": "deny",
         "permissionDecisionReason": "Example project: the project keeps these as they are (data/raw/a.csv)."}
-    for payload in (write("/sessions/x/mnt/Ventas/app.py"), "not json", "[1]"):
-        assert run_hook(monkeypatch, capsys, tmp_path, config, payload) is None
-
-
-def test_a_task_in_the_cloud_is_refused_whatever_it_does(monkeypatch, capsys, tmp_path, config):
-    monkeypatch.setenv("CLAUDE_CODE_REMOTE", "true")
-    for payload in (write("/sessions/x/mnt/Ventas/app.py"), {"tool_name": "mcp__plugin_example_example__ask"}):
+    assert run_hook(monkeypatch, capsys, tmp_path, config, write("/sessions/x/mnt/Ventas/app.py")) is None
+    for payload in ("not json", "[1]", "", '\ufeff{"tool_name": "Write"'):  # review: unreadable input passed
         reason = run_hook(monkeypatch, capsys, tmp_path, config, payload)["hookSpecificOutput"]
-        assert "in the cloud" in reason["permissionDecisionReason"]
-    assert guard.decide(write("/sessions/x/mnt/Ventas/app.py"), dict(config, deny=[])) is not None
+        assert "could not read this call's hook input" in reason["permissionDecisionReason"]
+    bom = '\ufeff' + json.dumps(write("/sessions/x/mnt/Ventas/data/raw/a.csv"))
+    assert "keeps these" in run_hook(monkeypatch, capsys, tmp_path, config, bom)["hookSpecificOutput"][
+        "permissionDecisionReason"]
+
+
+@pytest.mark.parametrize("variables", [{"CLAUDE_CODE_REMOTE": "true"}, {"CLAUDE_CODE_REMOTE_SESSION_ID": "s1"}])
+def test_the_cloud_variable_switches_nothing_off(monkeypatch, capsys, tmp_path, config, variables):
+    """Review finding A3: the hook decided nothing when CLAUDE_CODE_REMOTE was set, so a computer that had it set had no
+    project rules at all. It decides the same wherever it runs; a machine where no workspace is registered, as a task's
+    machine in the cloud, simply has none to protect."""
+    for name, value in variables.items():
+        monkeypatch.setenv(name, value)
+    answer = run_hook(monkeypatch, capsys, tmp_path, config, write("/sessions/x/mnt/Ventas/data/raw/a.csv"))
+    assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "an-empty-machine"))
+    for payload in (write("/home/user/work/data/raw/a.csv"), shell("echo x > data/raw/a.csv", cwd="/home/user")):
+        assert guard.decide(payload, config) is None
+
+
+@pytest.mark.parametrize("tool_input", [None, "x", [1], {"file_path": 5}, {"file_path": ""},
+                                        {"file_path": "/sessions/x/mnt/Ventas/a\n/data/raw/a.csv"},
+                                        {"file_path": "x" * 5000}])
+def test_a_write_it_cannot_read_is_refused(config, tool_input):
+    """Review finding M2: input the hook could not read was let through."""
+    found = guard.decide({"tool_name": "Write", "tool_input": tool_input}, config)
+    assert found and "could not read" in found
+
+
+@pytest.mark.parametrize("tool_input", [{"command": ["rm", "x"]}, {"command": "a\x00b"}, {"command": "x" * 100_001}])
+def test_a_command_it_cannot_read_is_refused(config, tool_input):
+    found = guard.decide({"tool_name": "Bash", "cwd": "/sessions/x/mnt/Ventas", "tool_input": tool_input}, config)
+    assert found and "could not read" in found
 
 
 def test_the_hook_covers_the_projects_tools_and_nothing_else():
@@ -133,3 +159,53 @@ def test_the_hook_runs_with_the_standard_library_only(tmp_path, config):
                                           "SYSTEMROOT": __import__("os").environ.get("SYSTEMROOT", "")})
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+BASE_NAMES = ["mcp__plugin_eunomai-business_eunomai-business__{}", "mcp__eunomai-business__{}",
+              "mcp__remote-devices__plugin_eunomai-business_eunomai-business__{}"]
+
+
+@pytest.mark.parametrize("name", BASE_NAMES)
+@pytest.mark.parametrize("tool, tool_input, denied", [
+    ("workspace_write", {"workspace": "Ventas", "files": [{"path": "app.py", "content": "x"},
+                                                          {"path": "data/raw/a.csv", "content": "x"}]}, True),
+    ("workspace_write", {"workspace": "ventas", "files": [{"path": "data\\raw\\a.csv", "content": "x"}]}, True),
+    ("workspace_write", {"workspace": "Ventas", "files": [{"path": "DATA~1/raw/a.csv", "content": "x"}]}, True),
+    ("workspace_edit", {"workspace": "Ventas", "path": "uv.lock", "old_text": "a", "new_text": "b"}, True),
+    ("workspace_delete", {"workspace": "Ventas", "paths": ["app.py", "data/raw/a.csv"]}, True),
+    ("workspace_move", {"workspace": "Ventas", "source": "data/raw/a.csv", "destination": "a.csv"}, True),
+    ("workspace_move", {"workspace": "Ventas", "source": "a.csv", "destination": "data/raw/a.csv"}, True),
+    ("workspace_write", {"workspace": "Ventas", "files": [{"path": "data/clean/a.csv", "content": "x"}]}, False),
+    ("workspace_move", {"workspace": "Ventas", "source": "a.csv", "destination": "b.csv"}, False),
+    ("workspace_write", {"workspace": "otra", "files": [{"path": "data/raw/a.csv", "content": "x"}]}, False),
+    ("workspace_write", {"workspace": "Ventas", "files": "data/raw/a.csv"}, True),
+    ("workspace_delete", {"workspace": "Ventas", "paths": [5]}, True),
+    ("workspace_edit", {"path": "data/raw/a.csv"}, True),
+])
+def test_the_projects_rules_reach_the_base_connectors_file_tools(config, name, tool, tool_input, denied):
+    """Review finding: Edit(/data/raw/**) denied Claude's Write but not eunomai-business's workspace_write, on the
+    computer too. The connector does not know a project's rules; this hook checks every path its file tools name."""
+    assert (guard.decide({"tool_name": name.format(tool), "tool_input": tool_input}, config) is not None) == denied
+
+
+def test_the_hook_covers_the_base_connectors_file_tools():
+    import re
+    text = (Path(__file__).parents[2] / "plugin" / "hooks" / "hooks.json.template").read_text(encoding="utf-8")
+    matcher = json.loads(text.replace("{{NAME}}", "data").replace("{{BASE}}", "acme-apps"))["hooks"]["PreToolUse"][0][
+        "matcher"]
+    for tool in ("workspace_write", "workspace_edit", "workspace_delete", "workspace_move"):
+        for name in ("mcp__plugin_acme-apps_acme-apps__{}", "mcp__acme-apps__{}",
+                     "mcp__remote-devices__plugin_acme-apps_acme-apps__{}"):
+            assert re.search(matcher, name.format(tool)), name.format(tool)
+    for tool in ("mcp__plugin_acme-apps_acme-apps__workspace_read", "mcp__plugin_acme-apps_acme-apps__version_save",
+                 "mcp__plugin_other_other__workspace_write", "mcp__plugin_acme-apps_acme-apps__workspace_writex"):
+        assert not re.search(matcher, tool), tool
+
+
+@pytest.mark.parametrize("tool_input", [
+    {"notebook_path": "/tmp/ok.ipynb", "file_path": "/sessions/x/mnt/Ventas/data/raw/a.csv"},
+    {"file_path": "/tmp/ok.py", "notebook_path": "/sessions/x/mnt/Ventas/data/raw/n.ipynb"},
+])
+def test_every_path_field_of_a_write_is_checked(config, tool_input):
+    """Review finding: a NotebookEdit with a file_path beside its notebook_path had only one of them checked."""
+    assert guard.decide({"tool_name": "NotebookEdit", "tool_input": tool_input}, config)

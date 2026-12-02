@@ -2,11 +2,11 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "^(Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__workspace__bash)$|^mcp__(plugin_{{NAME}}_)?{{NAME}}__",
+        "matcher": "^(Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__workspace__bash)$|^mcp__(plugin_{{NAME}}_)?{{NAME}}__|^mcp__(remote-devices__)?(plugin_{{BASE}}_)?{{BASE}}__workspace_(write|edit|delete|move)$",
         "hooks": [
           {
             "type": "command",
-            "command": "{{UV_COMMAND}} run --no-project --no-config --managed-python --python {{PYTHON}} \"${CLAUDE_PLUGIN_ROOT}/server/hook.py\" --config \"${CLAUDE_PLUGIN_ROOT}/project.json\"",
+            "command": "{{UV_COMMAND}} -q run --no-project --no-config --python-preference managed --python \">=3.10\" \"${CLAUDE_PLUGIN_ROOT}/server/hook.py\" --config \"${CLAUDE_PLUGIN_ROOT}/project.json\"",
             "timeout": 60,
             "onFailure": "block"
           }

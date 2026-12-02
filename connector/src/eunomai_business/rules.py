@@ -231,13 +231,13 @@ def deny_reason(rules: list[dict], tool: str, tool_input: dict, cwd: str, folder
                         return f"{rule['reason']} ({inside or 'the workspace'})"
         return None
     if tool in WRITE_TOOLS and folders:
-        inside = relative(str(tool_input.get("file_path") or tool_input.get("notebook_path") or ""), folders)
-        if inside is None:
-            return None
-        for rule in rules:
-            name, spec = parse(rule["rule"])
-            if name == "Edit" and path_matches(spec, inside):
-                return f"{rule['reason']} ({inside})"
+        # every path field the call has: NotebookEdit takes notebook_path, and a file_path beside it is read too
+        for key in ("file_path", "notebook_path"):
+            inside = relative(str(tool_input.get(key) or ""), folders) if tool_input.get(key) else None
+            for rule in rules if inside is not None else ():
+                name, spec = parse(rule["rule"])
+                if name == "Edit" and path_matches(spec, inside):
+                    return f"{rule['reason']} ({inside})"
     return None
 
 

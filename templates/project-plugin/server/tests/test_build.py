@@ -35,7 +35,9 @@ def test_the_example_configuration_is_valid():
     (lambda c: c.update(deny=[{"rule": "Read(x)", "reason": "r"}]), "is not Bash"),
     (lambda c: c.update(deny=[{"rule": "Bash(npm *)", "reason": "r", "examples": {"denied": ["pip x"]}}]),
      "does not deny its example"),
-    (lambda c: c.update(uv='uv" & calc & "'), "uv must be a plain path"),
+    (lambda c: c.update(uv='uv" & calc & "'), "uv must be a command name"),
+    (lambda c: c.update(uv="C:\\Program Files\\uv\\uv.exe"), "uv must be a command name"),
+    (lambda c: c.update(uv="/usr/local/bin/uv"), "uv must be a command name"),
     (lambda c: c.update(repositories=["https://ghp_abc@git.example.test/a"]), "without credentials"),
     (lambda c: c["settings"].update(dsn="postgresql://u:p/w@db.example.test/x"), "looks like a secret"),
     (lambda c: c["settings"].update(header="Bearer abc"), "looks like a secret"),
@@ -54,7 +56,7 @@ def test_configuration_errors_are_reported(change, message):
 
 
 def test_the_plugin_depends_on_eunomai_business_and_carries_no_tests(tmp_path):
-    cfg = dict(copy.deepcopy(EXAMPLE), uv="C:\\Program Files\\uv\\uv.exe")
+    cfg = dict(copy.deepcopy(EXAMPLE), uv="uv")
     archive = build.build(cfg, tmp_path)
     with zipfile.ZipFile(archive) as built:
         names = set(built.namelist())
@@ -63,13 +65,17 @@ def test_the_plugin_depends_on_eunomai_business_and_carries_no_tests(tmp_path):
                             "dependencies": ["eunomai-business"]}
         hooks = json.loads(built.read("hooks/hooks.json"))
         command = hooks["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-        assert command.startswith('"C:/Program Files/uv/uv.exe" run --no-project ') and "server/hook.py" in command
+        assert command.startswith("uv -q run --no-project ") and "server/hook.py" in command
+        # the base plugin's file tools, by its name, reach the project's rules
+        assert "(plugin_eunomai-business_)?eunomai-business__workspace_(write|edit|delete|move)$" in hooks["hooks"][
+            "PreToolUse"][0]["matcher"]
         python = (HERE / "server" / ".python-version").read_text(encoding="utf-8").strip()
-        assert f"--managed-python --python {python} " in command  # one place for the server's Python
+        # the hook uses the standard library only: any Python 3.10 or later, never a download in a task in the cloud
+        assert '--python-preference managed --python ">=3.10" ' in command and "--managed-python" not in command
         servers = json.loads(built.read(".mcp.json"))["mcpServers"]
         arguments = servers["example-project"]["args"]
         assert arguments[arguments.index("--python") + 1] == python
-        assert list(servers) == ["example-project"] and servers["example-project"]["command"].endswith("uv.exe")
+        assert list(servers) == ["example-project"] and servers["example-project"]["command"] == "uv"
         assert json.loads(built.read("project.json"))["deny"] == EXAMPLE["deny"]
         skill = built.read("skills/project/SKILL.md").decode()
         assert "{{" not in skill and "Example project" in skill

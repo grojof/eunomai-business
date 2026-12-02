@@ -2,7 +2,7 @@
   "mcpServers": {
     "{{PLUGIN}}": {
       "command": "{{UV}}",
-      "args": ["run", "--no-project", "--no-config", "--system-certs", "--managed-python", "--python", "{{PYTHON}}",
+      "args": ["-q", "run", "--no-project", "--no-config", "--system-certs", "--managed-python", "--python", "{{PYTHON}}",
                "{{CONNECTOR}}/start.py", "{{PLUGIN}}", "eunomai-business"],
       "env": {
         "EUNOMAI_EXPANSION_PROBE": "${CLAUDE_PLUGIN_ROOT}",
@@ -13,7 +13,8 @@
         "EUNOMAI_DIAGNOSTICS": "{{DIAGNOSTICS}}",
         "EUNOMAI_SUPPORT_EMAIL": "{{SUPPORT_EMAIL}}",
         "EUNOMAI_SPECIALIST": "{{SPECIALIST}}",
-        "EUNOMAI_BUILD": "{{BUILD}}"
+        "EUNOMAI_BUILD": "{{BUILD}}",
+        "EUNOMAI_POLICY": "${CLAUDE_PLUGIN_ROOT}/policy.json"
       }
     }
   }

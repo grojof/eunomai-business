@@ -1,7 +1,8 @@
 # eunomai-business
 
-> *Good order* for business users who build with AI in Claude Cowork: their work becomes versions, save points
-> and pull requests that IT can review, inside barriers that do not depend on the model.
+> *Good order* for business users who build with AI in Claude, in Cowork or in a chat with their computer linked: their
+> work becomes versions, save points and pull requests that IT can review, inside barriers that do not depend on the
+> model.
 
 ## What it is
 
@@ -23,7 +24,7 @@ application adds to what the organization knows about its own business.
 | **Project plugins**, one per project | The project's own tools and the paths it protects, on top of the base plugin, made from a [template](templates/project-plugin/README.md) | Template built; the first project's plugin is next |
 
 It is the counterpart of [eunomai](https://github.com/grojof/eunomai): eunomai is flexible, for developers in
-Claude Code; eunomai-business is deliberately strict, for business users in Cowork.
+Claude Code; eunomai-business is deliberately strict, for business users in Claude.
 
 **Status:** in development; what each version changed is in the [changelog](CHANGELOG.md). The base is built, tested
 against a fake git server and validated on a real installation; some checks are still partial or pending
@@ -33,9 +34,10 @@ against a fake git server and validated on a real installation; some checks are 
 
 ```mermaid
 flowchart LR
-    user([Business user]) --> claude["Claude in Cowork<br/>the specialist"]
-    claude -- "edits" --> workspace[("Workspace<br/>on the user's computer")]
+    user([Business user]) --> claude["Claude, in Cowork or in the cloud<br/>the specialist"]
+    claude -- "workspace tools" --> connector
     claude -- "versions, save points" --> connector["Local connector<br/>barriers in code"]
+    connector -- "reads, writes, checks" --> workspace[("Workspace<br/>on the user's computer")]
     connector -- "pull request" --> git["Organization's<br/>git server"]
     git --> reviewer([IT reviewer])
 
@@ -50,7 +52,10 @@ flowchart LR
 ```
 
 The user talks to Claude; Claude edits the workspace and calls the connector; the connector, running outside
-Claude's sandbox, signs in as the user and turns the work into a pull request. Details in
+Claude's sandbox, signs in as the user and turns the work into a pull request. In a chat in «Claude», which runs in
+Anthropic's cloud, the computer is linked through Claude Desktop and Claude reaches the workspace only through the
+connector's tools: the linked computer's own shell and file tools are refused
+([decision 20](docs/decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)). Details in
 [Architecture](docs/architecture.md).
 
 ## Quickstart

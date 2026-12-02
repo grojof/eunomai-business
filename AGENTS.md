@@ -18,10 +18,11 @@ How to work in this repository, for people and AI assistants alike. What the pro
 
 | Direction | Where it is decided |
 |---|---|
-| Only Cowork tasks on the user's computer; a task in the cloud is refused | Decision 1, [barriers](docs/barriers.md) |
+| The connector runs on the person's computer; a task in the cloud reaches it through Claude Desktop with the computer linked, and changes a workspace only through the connector's tools | Decisions 1, 20, [barriers](docs/barriers.md) |
+| The guard decides by a tool's name, never by a variable that says where the task runs; of the linked computer's own tools only an exact list passes (named tools that only read, Claude's own stores), and its shell, its writes, its permission requests and computer use are denied; MCP servers' tools through the link pass as on the computer, the connector's by exact name | Decision 20, [hooks and rules](docs/hooks.md) |
 | A local connector; git without Git; configuration fixed at build time; no secrets in a build | Decisions 1, 3, 4 |
 | Business users never install or run anything; IT provides the runtime (uv) | Decisions 6, 7, 9 |
-| The one thing that runs on a person's computer is a preview through the connector, off by default, with two keys; its risk is stated, not hidden | Decision 7, [barriers](docs/barriers.md#the-preview-on-the-persons-computer) |
+| The one thing that runs on a person's computer is a preview through the connector, off by default, with two keys; its risk is stated, not hidden. Opening the linked computer's shell would take a new decision | Decisions 7, 20, [barriers](docs/barriers.md#the-preview-on-the-persons-computer) |
 | Host-agnostic: GitHub or Gitea, any Linux server, any identity proxy | [Architecture](docs/architecture.md#what-is-tied-to-a-git-hosting) |
 | A base for every organization; projects bring their capabilities in project plugins from the template | Decisions 10, 11 |
 | One recommended stack for business users' applications; React only for IT | Decisions 13, 14, [recommended stack](docs/recommended-stack.md) |
@@ -36,20 +37,27 @@ How to work in this repository, for people and AI assistants alike. What the pro
    [managed settings](https://code.claude.com/docs/en/managed-settings),
    [Cowork architecture](https://support.claude.com/en/articles/14479288),
    [plugin platform support](https://claude.com/docs/plugins/platform-support),
-   [MCP tunnels](https://claude.com/docs/connectors/mcp-tunnels/overview).
+   [MCP tunnels](https://claude.com/docs/connectors/mcp-tunnels/overview),
+   [the unified Claude experience](https://support.claude.com/en/articles/18342806),
+   [Cowork's changelog](https://claude.com/docs/cowork/changelog).
 2. Record the fact in [sources](docs/sources.md) with the link, a short quote and the date checked. A community
    source is labelled as such and never decides alone.
-3. If it is about Cowork and only shown for Claude Code, add or update a check in
+3. If it is about Cowork or the unified experience and only shown for Claude Code, add or update a check in
    [validation](docs/validation/hypotheses.md) and say so in the docs until it passes.
 
-## When Claude Code or Cowork changes (review on every update of the plugin)
+## When Claude Code, Cowork or Claude Desktop changes (review on every update of the plugin)
 
 | Check | Why |
 |---|---|
 | Hook fields, events and matcher semantics still as the guard uses them (`onFailure`, anchored matchers, `UserPromptSubmit`, `SessionStart`) | The guard's protection depends on them |
 | Permission-rule syntax unchanged; if Anthropic's examples change, update `connector/tests/test_rules.py` first | `rules.py` must read a rule as Claude Code does |
 | Whether managed or server-managed settings, permission rules or policy mods now reach Cowork, and whether a plugin may carry settings | A built-in control would replace part of the guard: prefer it and record a decision |
-| Whether cloud tasks set `CLAUDE_CODE_REMOTE`, run local MCP servers or reach internal networks (MCP tunnels) | Decision 1 and H16 |
+| The linked computer's tools (`mcp__remote-devices__…`): their exact names and inputs, and whether one was added or renamed | The guard lets through only an exact list; a new read-only one is denied until it is added, a new one that writes stays denied (decision 20, H29, H33) |
+| Whether plugins' local servers are still relayed to a linked task on Team, under which prefix, and what happens with Claude Desktop closed | The connector is the only way to the workspaces; the skills name no fixed prefix (H27, H31) |
+| Whether the hooks still run in the cloud machine of every chat, and which Python and uv it has | The hooks need uv and a Python 3.10 or later there, with no download (H28, H34) |
+| Whether plugin hooks run in every kind of session (a community report says not in some of the Windows app's "legacy mode") | Where they do not, only the connector's own checks hold (H35) |
+| Whether plugin platform support documents linked computers, or a built-in control now limits the linked computer's tools | It would replace part of the guard: prefer it and record a decision |
+| Whether tasks reach internal networks some other way (MCP tunnels) | Decision 1's rejection of a remote connector |
 | The `Checked` dates in [sources](docs/sources.md) | A stale fact is treated as unverified |
 
 ## Every change

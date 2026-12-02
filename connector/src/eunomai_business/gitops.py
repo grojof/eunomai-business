@@ -76,7 +76,10 @@ def root() -> Path:
     return path
 
 
-_WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$", re.IGNORECASE)
+# Device names, with the superscript digits Windows also reads as COM and LPT ports, and the console's; spaces before
+# the extension do not make another name ("aux .txt" is AUX).
+_WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3]|conin\$|conout\$) *(\..*)?$",
+                               re.IGNORECASE)
 # Characters Windows does not allow in names, and names it silently trims (a trailing dot or space).
 _WINDOWS_BAD = re.compile(r'[<>:"|?*\\\x00-\x1f]|[. ]$')
 
@@ -307,6 +310,10 @@ def _one_at_a_time(operation):
     return wrapped
 
 
+one_at_a_time = _one_at_a_time
+"""For the connector's other operations on a workspace's files: never while one of these runs on it."""
+
+
 # What the connector must remember about each workspace lives in its own per-user folder, not in .git: Claude's
 # sandbox can write .git, so nothing a barrier relies on can come from there. Project plugins read it too, to tell
 # their workspaces ({resolved folder: {"origin": ..., ...}}, templates/project-plugin): keep that shape.
@@ -324,6 +331,21 @@ def _remember(folder: Path, **values) -> None:
         tmp = data_dir() / f"workspaces.json.{os.getpid()}.tmp"
         tmp.write_text(json.dumps(registry, indent=1), encoding="utf-8")
         os.replace(tmp, data_dir() / "workspaces.json")
+
+
+def registered_folder(workspace: str) -> Path | None:
+    """A workspace's folder, resolved, when the connector cloned and registered it under that name in the workspaces
+    folder; None otherwise. A folder replaced by a link to elsewhere resolves to a place the register does not hold."""
+    folder = _folder(workspace)
+    if not (folder / ".git").is_dir():
+        return None
+    resolved = folder.resolve()
+    return resolved if str(resolved) in _registry() else None
+
+
+def invalid_name(name: str) -> bool:
+    """A file or folder name Windows forbids, trims or reads as a device: never written by the connector."""
+    return bool(_WINDOWS_BAD.search(name) or _WINDOWS_RESERVED.match(name))
 
 
 def gone() -> list[str]:
