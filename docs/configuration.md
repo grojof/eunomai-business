@@ -108,12 +108,15 @@ up to 20,000 characters, so a copy edited in the folder does not count), `organi
   setting **Computer access** on: when off, "web, mobile, and scheduled tasks can't use a user's linked computer",
   and the connector, the workspaces and the preview are on that computer. Make sure people can link their computers
   (trusted devices, if the organization limits them), and tell them that Claude Desktop must stay open while they
-  work ([sources](sources.md#the-unified-claude-experience)). Of what the linked computer relays the guard lets
-  through only the connector, the browser pane, tools that only read and Claude's own stores; its shell, its writes,
-  its permission requests and computer use are denied, and a workspace changes only through the connector ([hooks and rules](hooks.md#what-the-linked-computer-relays)). Other plugins' local
-  servers are denied in such a task too, a project plugin's included. Hooks run in every chat, so this holds in all
-  the chats of people who have the plugin, not only in its own, and the organization's `Bash` rules reach Claude's own
-  shell in every chat's cloud machine. Pro and Max plans have no organization controls: they are not a supported
+  work ([sources](sources.md#the-unified-claude-experience)). Of the linked computer's own tools the guard lets
+  through only those that read, copy a file into the task, or use Claude's own stores; its shell (`device_bash`), its
+  writes (`device_commit_files`), the widening of its permissions and computer use are denied, and a workspace changes
+  only through the connector ([hooks and rules](hooks.md#what-the-linked-computer-relays)). Other MCP servers' tools,
+  other plugins' and project plugins' included, pass as on the computer.
+- **Know this before making the plugin Required:** hooks run in every chat of the unified experience, so for a person
+  who has the plugin, `device_bash`, writes to the computer through the link, the widening of its permissions and
+  computer use are refused in **every** chat in «Claude», not only in the plugin's; and the organization's `Bash`
+  rules reach Claude's own shell in every chat's cloud machine. Pro and Max plans have no organization controls: they are not a supported
   setup.
 - **Organization controls in Claude** that complement the plugin
   ([Anthropic](https://claude.com/docs/plugins/admin)): make eunomai-business *Required* for business users, keep

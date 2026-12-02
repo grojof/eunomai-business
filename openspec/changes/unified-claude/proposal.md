@@ -20,13 +20,14 @@ protected as in Cowork on the computer. Sources: [docs/sources.md](../../../docs
   the tests, through the connector.
 - **Workspace tools in the connector:** `workspace_files`, `workspace_read`, `workspace_write`, `workspace_edit`,
   `workspace_delete`, `workspace_move`. They check on the computer itself that a path stays inside the workspace
-  (links resolved), is not a protected file (`AGENTS.md`, `CLAUDE.md`, `.git`, configuration, continuous integration,
-  executables) and is within size limits.
-- **The guard decides by the tool's name,** never by `CLAUDE_CODE_REMOTE`. Of what the linked computer relays only an
-  exact list passes: the connector's tools, the browser pane, tools that only read on the computer or copy its files
-  into the cloud machine, and Claude's own stores. `device_bash`, `device_commit_files`,
-  `device_request_folder_access`, `device_request_delete_permission`, computer use, other local servers and any unknown
-  name are denied, with a reason that says what to use instead. Claude's own tools keep the local checks everywhere.
+  (no link or junction followed, no hard-linked file changed), is not a protected file (`AGENTS.md`, `CLAUDE.md`,
+  `.git`, configuration, continuous integration, executables) nor one the organization's `Edit` rules deny, and is
+  within size limits; UTF-8 text only, line endings and byte order mark kept.
+- **The guard decides by the tool's name,** never by `CLAUDE_CODE_REMOTE`. MCP servers' tools through the link pass
+  as on the computer, the connector's by their exact names. Of the computer's own tools only an exact list passes:
+  those that only read or copy its files into the cloud machine, and Claude's own stores. `device_bash`,
+  `device_commit_files`, `device_request_folder_access`, `device_request_delete_permission`, computer use and any
+  unknown one are denied, with a reason that says what to use instead, in every chat of a person with the plugin. Claude's own tools keep the local checks everywhere.
   Prompts and sessions are never blocked.
 - **Hooks in the cloud machine:** any Python 3.10 or later, never a download; `uv -q` everywhere; `uv` a command name,
   never a path, which the build refuses.

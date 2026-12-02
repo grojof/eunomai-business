@@ -19,14 +19,15 @@ system `PATH`: the build now refuses a path.
   deny, and is within the size limits; text only, line endings kept. The specialist uses them everywhere: in a chat in
   the cloud nothing of the workspace is in Claude's machine.
 - **The guard decides by the tool's name,** never by `CLAUDE_CODE_REMOTE`. Of what the linked computer relays
-  (`mcp__remote-devices__…`, `enable__mcp__remote-devices__…`, `mcp__claude-device__…`) only an exact list passes: the
-  connector's tools, the browser pane, tools that only read on the computer or copy its files into the cloud machine,
-  and Claude's own stores. Its shell (`device_bash`), `device_commit_files`, the requests for wider permissions,
-  computer use, other local servers and any unknown name are denied, with a reason that says what to use instead.
+  (`mcp__remote-devices__…`, `enable__mcp__remote-devices__…`, `mcp__claude-device__…`), the connector's tools pass by
+  their exact names, other MCP servers' tools pass as on the computer (other plugins, project plugins, the browser
+  pane), and of the computer's own tools only an exact list passes: those that only read, copy a file into the task, or
+  use Claude's own stores. Its shell (`device_bash`), `device_commit_files`, the requests for wider permissions,
+  computer use and any unknown flat name are denied, with a reason that says what to use instead.
   Claude's own tools are checked as everywhere; a path is followed through links, and an input the guard cannot read
   is refused. It never blocks a prompt or a session. Hooks run in every chat, so for people who have the plugin this
   holds in all their chats, and the organization's `Bash` rules reach Claude's own shell in every chat's cloud
-  machine. Other local servers the link relays, project plugins' included, are refused there.
+  machine.
 - **Hooks in the cloud machine:** they run on any Python 3.10 or later uv finds there, never a download (a pinned
   version could not be downloaded, uv exited 2 and every message was blocked), and uv quiet (`-q`) in every hook and
   connector command, so the guard's reason is what Claude Desktop shows.
@@ -37,7 +38,7 @@ system `PATH`: the build now refuses a path.
   machine or with the linked computer's tools instead; opens the preview on the computer, never from the cloud.
 - **Project-plugin template:** its hook checks the same wherever it runs (in the cloud machine no workspace is
   registered, so it denies nothing there) and refuses input it cannot read; `uv` a command name; `uv -q` in its
-  commands. Its server's tools are refused in a linked task until eunomai-business knows them.
+  commands. Its server's tools pass in a linked task, as other servers' do.
 - **Diagnostics:** the hook log and its SessionStart line say how a session in the cloud started and where the log is;
   `diag_environment` reports the program that started the connector and whether it started in the system folder.
   `validate-setup` checks the workspace tools and the link's tools in a chat in the cloud; `validate-git` changes

@@ -13,14 +13,14 @@ are not documented.
 because of the plugin; keep reasons visible.
 
 **Non-Goals:** confining what Claude does in Anthropic's cloud machine; letting the linked computer's shell through in
-any form (that would take a new decision answering decision 7); other plugins' local servers in a task in the cloud.
+any form (that would take a new decision answering decision 7); ruling other MCP servers' tools through the link (they pass as on the computer).
 
 ## Decisions
 
 | Decision | Why | Rejected |
 |---|---|---|
 | A workspace's files change only through the connector's workspace tools, whose checks run on the computer | The connector sees the real disk, resolves links and knows the register of workspaces; a hook in the cloud sees only text | Checking the linked computer's file tools by the text of their input: an independent review found it bypassable |
-| Of what the link relays, only an exact list of names passes; everything else is denied with a reason that names the connector's tools | A tool renamed or added is a refusal, not a way in | Letting unknown tools through until documented; allowing `device_bash` for reading |
+| Of the linked computer's own tools only an exact list of names passes, and every other one is denied with a reason that names the connector's tools; MCP servers' tools through the link pass as on the computer, the connector's by exact name | A tool renamed or added is a refusal, not a way in | Letting unknown tools through until documented; allowing `device_bash` for reading |
 | The guard decides by the tool's name, never by `CLAUDE_CODE_REMOTE` | A variable says where the hook runs, not what the tool touches | Deciding by the variable, as the first version did |
 | Claude's own tools keep the local checks wherever the hook runs | By name they are the tools that write on the computer in Cowork and Claude Code; in the cloud machine no workspace is registered, so only what is refused everywhere applies | Letting them through in the cloud by the variable |
 | Hooks on any Python 3.10 or later, never a download; `uv -q`; `uv` a command name | The cloud machine could not download a pinned Python and every message was blocked; a uv warning hid the reason; a path of the computer does not exist there | A pinned Python for hooks; a configurable path for uv |
@@ -35,5 +35,10 @@ any form (that would take a new decision answering decision 7); other plugins' l
   (H31).
 - [Team documentation mentions only folders and applications] → whether plugins' local servers are relayed on Team is
   H27, observed on 2026-12-02.
+- [A project plugin's own deny rules do not reach `workspace_write`] → the connector does not know them; they still
+  reach Claude's own tools through the project plugin's hook.
+- [A file over 100 KB cannot be read with `workspace_read`: no line ranges yet] → said in the answer (`not_read`).
+- [Between the check for links and the write, a link could be planted (a time-of-check gap)] → the write goes through
+  a temporary file and a replace inside the checked folder, and `version_save` checks everything again; still open.
 - [`device_stage_files` copies the computer's files into the cloud machine] → it is a read; reads are not ruled by the
   guard, and what the link reaches is what the person connected.

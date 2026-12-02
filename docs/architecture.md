@@ -104,9 +104,9 @@ flowchart LR
 | Tools the task has | Act on | The guard |
 |---|---|---|
 | The connector's, through the link (`workspace_*`, `version_*`, `app_*`, sign-in) | The computer, through the connector and its barriers | Pass, by their exact names |
-| The browser pane (`Claude_Browser__*`) | The computer's browser pane, to show a preview | Pass |
+| Other MCP servers' tools through the link: the browser pane (`Claude_Browser__*`), other plugins, project plugins, the person's own servers | Where those servers act, as on the computer | Pass: the guard never rules other servers' tools |
 | Tools that only read on the computer, or copy its files into the cloud machine (`get_device_info`, `device_list_dir`, `list_devices`, `device_stage_files`); Claude's own stores (artifacts, project memory) | Read on the computer; Anthropic's side | Pass, by their exact names |
-| The linked computer's shell, writes and permissions (`device_bash`, `device_commit_files`, `device_request_folder_access`, `device_request_delete_permission`), computer use (`computer_*`), other local servers, any unknown name | The computer, outside the connector | Denied, with a reason that names the connector's tools to use instead |
+| The linked computer's shell, writes and permissions (`device_bash`, `device_commit_files`, `device_request_folder_access`, `device_request_delete_permission`), computer use (`computer_*`), any other of the computer's own tools | The computer, outside the connector | Denied, with a reason that names the connector's tools to use instead |
 | Claude's own (Write, Edit, Bash) | The cloud machine | Checked as everywhere: by name they are the tools that write on the computer in Cowork and Claude Code |
 
 ## How a version reaches a pull request
@@ -306,12 +306,11 @@ is allowed); and the tree actually committed is checked again, so a file written
 point. A prototype page is saved only with a Content-Security-Policy that loads nothing from other sites. The hook
 keeps dangerous files off the computer; the save keeps them out of the repository.
 
-**What the link relays** (`mcp__remote-devices__…`) is decided by an exact list of names: the connector's own tools
-under the plugin's name, the browser pane (`Claude_Browser__*`), tools that only read on the computer or copy its
-files into the cloud machine, and Claude's own stores ([the list](hooks.md#what-the-linked-computer-relays)).
-Everything else is denied with a reason that names the connector's tools to use instead: the linked computer's shell,
-the tool that writes to its disk, the requests for wider permissions, computer use, a name under the plugin's that is
-not one of the connector's tools, and other local servers the link relays. A workspace's files change through the connector's workspace tools, whose checks run on the
+**What the link relays** (`mcp__remote-devices__…`) is decided by name ([the list](hooks.md#what-the-linked-computer-relays)).
+An MCP server's tool (`<server>__<tool>`) passes as on the computer, except a name under the plugin's that is not one
+of the connector's tools. Of the computer's own tools only those that read, copy a file into the task, or use
+Claude's own stores pass; its shell, the tool that writes to its disk, the requests for wider permissions, computer
+use and any unknown one are denied with a reason that names the connector's tools to use instead. A workspace's files change through the connector's workspace tools, whose checks run on the
 computer itself, where the disk and the register of workspaces are, and hold whether or not a hook ran
 ([barriers](barriers.md#a-workspaces-files-through-the-connector)).
 

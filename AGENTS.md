@@ -19,7 +19,7 @@ How to work in this repository, for people and AI assistants alike. What the pro
 | Direction | Where it is decided |
 |---|---|
 | The connector runs on the person's computer; a task in the cloud reaches it through Claude Desktop with the computer linked, and changes a workspace only through the connector's tools | Decisions 1, 20, [barriers](docs/barriers.md) |
-| The guard decides by a tool's name, never by a variable that says where the task runs; of what the linked computer relays only an exact list passes (the connector's, the browser pane, named tools that only read, Claude's own stores), and its shell, its writes, its permission requests and computer use are denied | Decision 20, [hooks and rules](docs/hooks.md) |
+| The guard decides by a tool's name, never by a variable that says where the task runs; of the linked computer's own tools only an exact list passes (named tools that only read, Claude's own stores), and its shell, its writes, its permission requests and computer use are denied; MCP servers' tools through the link pass as on the computer, the connector's by exact name | Decision 20, [hooks and rules](docs/hooks.md) |
 | A local connector; git without Git; configuration fixed at build time; no secrets in a build | Decisions 1, 3, 4 |
 | Business users never install or run anything; IT provides the runtime (uv) | Decisions 6, 7, 9 |
 | The one thing that runs on a person's computer is a preview through the connector, off by default, with two keys; its risk is stated, not hidden. Opening the linked computer's shell would take a new decision | Decisions 7, 20, [barriers](docs/barriers.md#the-preview-on-the-persons-computer) |

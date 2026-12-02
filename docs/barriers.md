@@ -193,7 +193,7 @@ computer itself. These barriers keep that from becoming a way to run commands on
 | Content is never filtered: no filter driver, no line-ending conversion, no LFS, whatever `.gitattributes` says | A filter is a command; files go in and out exactly as they are |
 | The repository's address and main branch come from the connector's own registry, recorded at clone time; an address changed in `.git/config` stops the operation | Otherwise the sandbox could send the user's work to another repository |
 | A repository that points to another folder or rewrites its own history is refused, and history is read from the commits alone ([what `.git` can change](#what-git-can-change)) | Reads and writes must stay in the workspace, and a rewritten history would turn the check of what a version changed into checking nothing |
-| In a task in the cloud (the unified experience), of the tools the linked computer relays only an exact list passes: the connector's, the browser pane, tools that only read on the computer or copy its files into the cloud machine, and Claude's own stores. Its shell, the tool that writes to its disk, its requests for wider permissions, computer use and any name the guard does not know are denied, by name, wherever the hook runs ([hooks and rules](hooks.md#what-the-linked-computer-relays)) | Those tools act on the computer with the person's rights, outside every barrier here; a check of their text could be bypassed, so they are not let through at all ([decision 20](decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)) |
+| In a task in the cloud (the unified experience), of the linked computer's own tools only an exact list passes: those that only read on the computer or copy its files into the cloud machine, and Claude's own stores. Its shell, the tool that writes to its disk, its requests for wider permissions, computer use and any of its tools the guard does not know are denied, by name, wherever the hook runs. MCP servers' tools through the link pass as on the computer, the connector's by their exact names ([hooks and rules](hooks.md#what-the-linked-computer-relays)) | Those tools act on the computer with the person's rights, outside every barrier here; a check of their text could be bypassed, so they are not let through at all ([decision 20](decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)) |
 | One operation at a time per workspace, across connector processes: creating a version, saving, sending (to review or to the test environment), bringing the latest changes and reading the project's context | Two updates or saves at once could undo each other |
 | The computer's Git configuration (system and user) is ignored | Same behaviour with or without Git installed; a global filter cannot apply ([decision 3](decisions.md#3--git-inside-the-connector-independent-of-any-git-on-the-computer)) |
 | Each clone gets `core.autocrlf=false` | A Git on the computer, if any, sees the files exactly as the connector does |
@@ -220,7 +220,9 @@ the connector's workspace tools (`workspace_files`, `workspace_read`, `workspace
 
 What they write is still saved by `version_save`, which checks everything again before it reaches the repository.
 These checks run in the connector, so they hold whether or not a hook ran. A project plugin's own deny rules are not
-among them: the connector does not know them. A file over 100 KB cannot be read through them yet.
+among them: the connector does not know them. A file over 100 KB cannot be read through them yet (no line ranges).
+Between the check for links and the write a link could still be planted in the workspace; the write goes through a
+temporary file replaced inside the checked folder, and `version_save` checks everything again, but the gap is open.
 
 ### What `.git` can change
 
@@ -340,14 +342,13 @@ Said plainly, so nobody relies on it for these:
   link reaches, and the copy goes to the cloud machine. Reads are not ruled here; what the person connects to the link
   is theirs to choose.
 - **Sessions where hooks do not run.** A community report says plugin hooks do not run in some interactive sessions
-  of the Windows app's "legacy mode" (H35). There the link's other tools are not refused by the guard; the
+  of the Windows app's "legacy mode" (H35). There the computer's own tools are not refused by the guard; the
   workspace tools' checks and the save's still hold, as they run in the connector.
-- **Other local servers in a task in the cloud.** The link relays them under the same prefix, and the guard cannot
-  tell what they do on the computer: they are denied there, a project plugin's included, until eunomai-business knows
-  them. An organization that needs one in such a task needs a new decision.
+- **Other servers' tools in a task in the cloud.** Other plugins', project plugins' and the person's own local
+  servers are relayed by the link and pass, as on the computer: what they do is theirs, as it is in Cowork.
 - **Every chat, not only the plugin's.** Hooks run in every chat of the unified experience: for people who have the
-  plugin, the linked computer's shell, its writes and computer use are unavailable in all their chats, and the
-  organization's `Bash` rules reach Claude's own shell in every chat's cloud machine.
+  plugin, the linked computer's shell, its writes, the widening of its permissions and computer use are unavailable
+  in all their chats, and the organization's `Bash` rules reach Claude's own shell in every chat's cloud machine.
 - **What the workspace tools write.** Anything but the protected files: a script the browser or an interpreter runs
   (`.js`, `.py`) is written like any source, as below.
 - **Script sources Windows can run.** A `.js` file opens in Windows Script Host on a double click, and a `.py`

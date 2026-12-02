@@ -49,11 +49,12 @@ itself every path they touch.
 - **WHEN** what is read or written is over the connector's size limits
 - **THEN** it refuses with a reason
 
-### Requirement: Of what the linked computer relays, only an exact list passes
+### Requirement: Of the linked computer's own tools, only an exact list passes
 
-The guard SHALL decide by the tool's name alone, never by a variable such as `CLAUDE_CODE_REMOTE`. Of the tools the
-linked computer relays or turns on, it SHALL let through only an exact list of names (docs/hooks.md), and SHALL deny
-every other one with a reason that names the connector's tools to use instead.
+The guard SHALL decide by the tool's name alone, never by a variable such as `CLAUDE_CODE_REMOTE`. Of the linked
+computer's own tools it SHALL let through only an exact list of names (docs/hooks.md), and SHALL deny every other one
+with a reason that names the connector's tools to use instead. An MCP server's tool through the link SHALL pass as on
+the computer, the connector's only by its exact names.
 
 #### Scenario: The linked computer's shell
 
@@ -72,10 +73,17 @@ every other one with a reason that names the connector's tools to use instead.
   connector's tools
 - **THEN** it is denied
 
-#### Scenario: An unknown tool or another local server
+#### Scenario: An unknown tool of the computer
 
-- **WHEN** any other name under those prefixes is called
+- **WHEN** a flat name under `mcp__remote-devices__` that is not on the list, or any flat name under
+  `mcp__claude-device__`, is called
 - **THEN** it is denied
+
+#### Scenario: Another server's tool through the link
+
+- **WHEN** `mcp__remote-devices__<server>__<tool>` is called for another plugin's, a project plugin's or the person's
+  own server
+- **THEN** the guard lets it through, as it does on the computer
 
 #### Scenario: The connector, the browser pane and reading
 

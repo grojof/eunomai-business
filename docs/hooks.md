@@ -38,36 +38,38 @@ relays or turns on (`mcp__remote-devices__`, `enable__mcp__remote-devices__`, `m
 
 ## What the linked computer relays
 
-In a task in the cloud the linked computer relays tools under `mcp__remote-devices__`: the connector's
-(`mcp__remote-devices__plugin_<plugin>_<plugin>__<tool>`), the browser pane, Claude's own stores, other local servers,
-and tools of its own that act on the computer without the connector. Before the computer is linked, community reports
-show them as `mcp__claude-device__lcl-*`, and a meta-tool `enable__mcp__remote-devices__<name>` turns a group on
-([decision 20](decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)). The guard lets
-through only this list, by exact name:
+In a task in the cloud the linked computer relays two kinds of tools under `mcp__remote-devices__`: MCP servers'
+tools, named `<server>__<tool>` (the connector's, `plugin_<plugin>_<plugin>__<tool>`, other plugins' and the person's
+own local servers, the browser pane `Claude_Browser__*`), and its own tools, with a flat name (`device_bash`,
+`get_device_info`...). Before the computer is linked, community reports show the flat ones as
+`mcp__claude-device__lcl-*`, and meta-tools `enable__mcp__remote-devices__<group>` turn a group on
+([decision 20](decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)). The guard decides by
+the name alone:
 
-| Name, after `mcp__remote-devices__` | Decision | What it does, and why |
+| Name | Decision | What it does, and why |
 |---|---|---|
-| `plugin_<plugin>_<plugin>__<tool>` or `<plugin>__<tool>`, with `<tool>` one of the connector's tools | Allowed | The connector, which checks its own calls on the computer |
+| `mcp__remote-devices__plugin_<plugin>_<plugin>__<tool>` or `…<plugin>__<tool>`, with `<tool>` one of the connector's tools | Allowed | The connector, which checks its own calls on the computer |
 | The same names with any other `<tool>` | Denied | A name under the plugin's is not proof of being the connector |
-| `Claude_Browser__*`, and `enable__mcp__remote-devices__Claude_Browser` | Allowed | The browser pane, to show a preview |
+| Any other server's `<server>__<tool>`: other plugins, project plugins, the person's own local servers, `Claude_Browser__*` | Allowed | As those servers' tools are on the computer: the guard never rules other servers' tools |
 | `get_device_info`, `device_list_dir`, `list_devices` | Allowed | They only say what the computer is and what a folder holds |
-| `device_stage_files` | Allowed | It copies files of the computer into the task's cloud machine: it reads there, and writes nothing on the computer |
+| `device_stage_files` | Allowed | It copies files of the computer into the task's cloud machine: a person hands Claude a file; nothing is written on the computer |
 | `list_artifacts`, `list_legacy_live_artifacts`, `create_artifact`, `update_artifact`, `project_memory_read`, `project_memory_write` | Allowed | Claude's own stores, not the computer |
 | `device_bash` | Denied | It runs `bash -c` in a Linux machine on the person's computer, with the folders the link connected mounted in it, writable; nothing of the connector's barriers holds there |
 | `device_commit_files` | Denied | It writes files to the computer's disk |
 | `device_request_folder_access`, `device_request_delete_permission` | Denied | They widen what the link may touch |
-| `computer_*`, and `enable__mcp__remote-devices__computer` | Denied | Computer use: it acts on the screen as the person |
-| Any other name under `mcp__remote-devices__`, `enable__mcp__remote-devices__` or `mcp__claude-device__`, other plugins' local servers included | Denied | Unknown: it may act on the computer |
+| `computer_*` | Denied | Computer use: it acts on the screen as the person |
+| Any other flat name under `mcp__remote-devices__`, and every flat name under `mcp__claude-device__` (`lcl-*`) | Denied | The computer's own tool, not known yet: it may act on the computer |
+| `enable__mcp__remote-devices__<group>` | Allowed, except `computer` and `computer_*` | Turning a group on decides nothing; computer use stays off |
 
 Every denial says what to use instead: the workspace tools for a workspace's files, the version tools to save and
 send, `app_preview` and `app_tests`. The connector's tools are one list, kept equal to the server's by a test. The
 other names and what they do were observed in Claude Desktop 18.19841.1's app bundle and logs and in community
-reports, not documented ([sources](sources.md#measured-on-real-installations), H29): a new name is denied until it is
-added here.
+reports, not documented ([sources](sources.md#measured-on-real-installations), H29): a new flat name is denied until
+it is added here.
 
 **The hooks are the second line.** A community report says plugin hooks do not run in some interactive sessions of
 the Windows desktop app's "legacy mode" (H35). The connector's own checks in the workspace tools hold whether or not
-a hook ran; the guard adds the refusal of the link's other tools where hooks run.
+a hook ran; the guard adds the refusal of the computer's own tools where hooks run.
 
 ## Git from the sandbox shell
 
@@ -197,14 +199,15 @@ it.
   differences between Windows and the cloud; prompt and agent hooks are not deterministic. If a need does not fit a
   rule, it is a change to the guard, reviewed and tested like any other.
 - **In a task in the cloud** the rules reach Claude's own tools, which act on the cloud machine, where no workspace
-  is registered: only `Bash` rules and what is refused everywhere apply there. The linked computer's shell and file
-  tools are denied before any rule is read. The connector's workspace tools are not ruled by the hook: the connector
+  is registered: only `Bash` rules and what is refused everywhere (Windows executables) apply there. The linked
+  computer's shell and writes are denied before any rule is read. The connector's workspace tools are not ruled by the hook: the connector
   checks them on the computer ([barriers](barriers.md#a-workspaces-files-through-the-connector)).
 - **Input it cannot read is refused.** An input that is not an object, a write without one readable path (missing,
   empty, over 4,096 characters, or with a line break or NUL), or a command with a NUL or longer than 100,000
   characters, is denied with a reason that says how to call it, never let through unread.
 - **Every chat.** Hooks run in every chat of the unified experience, so the organization's `Bash` rules reach Claude's
-  own shell in every chat's cloud machine, and the linked computer's shell and writes are unavailable in every chat of
-  the people who have the plugin.
-- **A project plugin's local server** is relayed under `mcp__remote-devices__` in a task in the cloud, and refused
-  there like any other name the list does not hold.
+  own shell in every chat's cloud machine, and the linked computer's shell, its writes, the widening of its
+  permissions and computer use are unavailable in every chat of the people who have the plugin.
+- **Other servers' tools pass.** A project plugin's server, other plugins' and the person's own local servers are
+  relayed as `mcp__remote-devices__<server>__<tool>` and let through, as on the computer: the guard rules only the
+  computer's own tools and its connector's.

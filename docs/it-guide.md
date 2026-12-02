@@ -78,8 +78,12 @@ The applications themselves never sign people in: their identity proxy does (ste
    | People told to keep Claude Desktop open and to link the computer with **+ > Devices** | The connector starts with Claude Desktop; with it closed a task cannot reach the computer |
    | `uv` in the configuration is a command name on the system `PATH`, never a Windows path | The hooks also run in Anthropic's cloud machine, on the uv Anthropic puts there; a path of the computer does not exist there, and the build refuses one |
 
-   Nothing else changes: the linked computer's own shell and file tools are denied by the guard, so a workspace
-   changes only through the connector ([decision 20](decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)).
+   **Know this before making the plugin Required:** hooks run in every chat of the unified experience, so for a
+   person who has the plugin the linked computer's shell (`device_bash`), its writes (`device_commit_files`), the
+   widening of its permissions and computer use are refused in every chat in «Claude», not only in the plugin's, and
+   the organization's `Bash` rules reach Claude's own shell in every chat's cloud machine. Other MCP servers' tools,
+   other plugins' and project plugins' included, pass as on the computer. A workspace changes only through the
+   connector ([decision 20](decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)).
 
 ## 5. The organization's template
 
