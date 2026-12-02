@@ -193,12 +193,34 @@ computer itself. These barriers keep that from becoming a way to run commands on
 | Content is never filtered: no filter driver, no line-ending conversion, no LFS, whatever `.gitattributes` says | A filter is a command; files go in and out exactly as they are |
 | The repository's address and main branch come from the connector's own registry, recorded at clone time; an address changed in `.git/config` stops the operation | Otherwise the sandbox could send the user's work to another repository |
 | A repository that points to another folder or rewrites its own history is refused, and history is read from the commits alone ([what `.git` can change](#what-git-can-change)) | Reads and writes must stay in the workspace, and a rewritten history would turn the check of what a version changed into checking nothing |
-| In a task in the cloud (the unified experience), the linked computer's tools are checked like the computer's own shell and file tools: the file guard, git and `.git` in a workspace, the organization's rules; the workspaces folder and a workspace's own folder are made, moved and removed only by the connector, and a tool of the computer the guard does not know is refused. Claude's own tools there act on Anthropic's machine and are not checked. Known from the variables Claude Code sets in cloud sessions; the linked computer's tools as reported, not documented (H29) | The connector, the workspace folder and internal servers are on the user's computer and its network, which the task reaches only through Claude Desktop ([decision 20](decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)) |
+| In a task in the cloud (the unified experience), of the tools the linked computer relays only an exact list passes: the connector's, the browser pane, tools that only read on the computer or copy its files into the cloud machine, and Claude's own stores. Its shell, the tool that writes to its disk, its requests for wider permissions, computer use and any name the guard does not know are denied, by name, wherever the hook runs ([hooks and rules](hooks.md#what-the-linked-computer-relays)) | Those tools act on the computer with the person's rights, outside every barrier here; a check of their text could be bypassed, so they are not let through at all ([decision 20](decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)) |
 | One operation at a time per workspace, across connector processes: creating a version, saving, sending (to review or to the test environment), bringing the latest changes and reading the project's context | Two updates or saves at once could undo each other |
 | The computer's Git configuration (system and user) is ignored | Same behaviour with or without Git installed; a global filter cannot apply ([decision 3](decisions.md#3--git-inside-the-connector-independent-of-any-git-on-the-computer)) |
 | Each clone gets `core.autocrlf=false` | A Git on the computer, if any, sees the files exactly as the connector does |
 | Clones never fetch submodules (dulwich's default, not exposed as an option) | A submodule could bring code from another server |
 | A save point never carries the project's context (`AGENTS.md`, `CLAUDE.md`), its declaration (`.eunomai/`), Claude's configuration (`.claude/`, `.mcp.json`) or continuous integration (`.gitea/`, `.github/`...): they are put back as the last save point has them, regardless of case and never through a link. Adding or changing a file Windows runs on a double click (`.bat`, `.ps1`, `.lnk`...) stops the save; removing one is allowed. Every path must be valid on Windows and stay in the workspace, in the index too. The tree actually committed is checked again | The context steers Claude and only IT changes it; integration runs on IT's servers; the workspace folder is on the user's computer, where a double click would run what the sandbox wrote; the sandbox can write the index and race the save |
+
+### A workspace's files through the connector
+
+In a task in the cloud nothing of the workspace is in Claude's machine: the specialist reads and changes it only with
+the connector's workspace tools (`workspace_files`, `workspace_read`, `workspace_write`, `workspace_edit`,
+`workspace_delete`, `workspace_move`), and uses them on the computer too. Their checks run on the computer itself.
+
+| Barrier | Why |
+|---|---|
+| The workspace is named, never a path: the connector finds its folder in its own register | A path from the model cannot point at another folder |
+| The workspace must be one the connector cloned and registered, and its folder must still be the registered one: a workspace folder replaced by a link is refused | The register is the connector's, outside the sandbox's reach |
+| Every path is relative and valid on Windows: no drive, UNC path, `~`, `..`, device name, stream (`a:b`), control character, or name Windows would trim; at most 400 characters | A path from the model cannot name the rest of the computer |
+| Every link or junction on the way, the file itself included, is refused, never followed, and the resolved path must stay inside; a file with more than one hard link is not changed | A link planted in the workspace cannot lead a write elsewhere |
+| `.git` is never read, listed or written. Writing, editing or moving onto the project's context (`AGENTS.md`, `CLAUDE.md`), its declaration (`.eunomai/`), Claude's configuration (`.claude/`, `.mcp.json`), continuous integration, an executable or an 8.3 short name is refused, by the same rule as the file guard, regardless of case; so is a path the organization's `Edit` rules deny. Removing or moving away an executable is allowed, as cleanup; never the context or the configuration. A move never overwrites | The same files the file guard and the save protect, decided where the disk is, not from the text of a call |
+| Text only, UTF-8, no NUL. A write keeps a file's line endings (LF or CRLF) and byte order mark; a read returns `\n` lines and says which the file had | Files go in as the person's project has them |
+| Limits: a write 512 KB per file, 2 MB and 50 files per call; a read 100 KB per file and 200 KB per call, the rest named as not read and why; a listing 2,000 files, skipping `.git`, environments, caches and build output by name | A call cannot fill the disk or the conversation |
+| One operation at a time per workspace, with the version tools; each file is written to a temporary file beside it and then replaced | A save never sees a half-written file |
+| They write files and never run them | Nothing runs on the computer but the preview and the tests ([decision 7](decisions.md#7--nothing-runs-on-the-users-computer-except-a-preview-it-turns-on)) |
+
+What they write is still saved by `version_save`, which checks everything again before it reaches the repository.
+These checks run in the connector, so they hold whether or not a hook ran. A project plugin's own deny rules are not
+among them: the connector does not know them. A file over 100 KB cannot be read through them yet.
 
 ### What `.git` can change
 
@@ -240,7 +262,7 @@ they do not stop code written to do harm, and a program with the person's rights
 | It ends on `app_preview_stop`, on a newer version, and 60 minutes after it started, a limit a detached process, the watcher, enforces itself. It does not end with the connector, the task or Claude Desktop. The watcher starts every step, so nothing descends from the connector; it is started by a process that ends at once, so no parent link leads to it, and that process breaks away from any job that allows it. Once the application answers, it no longer depends on the connector in any way. Until then a preparation ends with the connector that asked for it. On Windows every process runs in a job object with no name, from its first instruction, and dies with it; only the watcher is given it. Elsewhere a process group per step. The job and the limit stop an application that misbehaves, not one built to stay. Before the person is told, what listens at the address must be a process of the preview's own, as the system's table says (netstat on Windows, `/proc` on Linux, `lsof` on macOS): a program that took the port first is never handed to their reload. The same version started again, fresh or after it stopped answering, keeps the hour it had. The watcher also ends the preview if the application ends by itself, which the next `app_preview` tells, and if its state file is removed, as nothing could find it again. It then removes the temporary folder and its files | A connector lives one turn in Cowork, so the watcher is what looks after a preview. Whether it lives is the lock it holds, which the system frees however it dies: a process number can come back as another program, and a dead connector means nothing. A watcher that does not end when asked is ended, if its program and start time match. A process group left by a dead watcher is ended only if the marker in the preview's folder matches and, where `/proc` exists, a process of that group works in that folder. The state protects against the sandbox, not against the application, which runs as the person and can rewrite it: every field goes through one reader, an address is built from a checked port, and anything else ends that preview. What a state says of a version may not be true, so a person is not told it as fact |
 | A workspace keeps, between versions, a folder of its own beside the previews: `data`, which the declaration reaches only as `{data}`, an absolute path of the connector's, and `environment`, the installed packages. It goes on `app_preview_stop`, at the time limit and with the sweep; a new version, an application that ended by itself and a turn cut short keep it. The environment is used again only when the record says it was made for the same lockfile, declaration and Python and uv, offline and in the job, finds it installs what the lockfile says; anything else removes it whole before installing. The record and the environment are the application's to tamper with, which gives it nothing beyond running its own code, and nothing that sends relies on them. A setup that fails on the data kept runs once more on none, and the person is told. `fresh` starts with none | The application writes there, so nothing in it is believed: the connector never reads the data, and runs the environment only inside the job, as it runs everything else |
 | The person is told first, in one plain sentence, and agrees in the conversation | They decide. This one is a rule the specialist follows: the connector cannot check it |
-| In a task in the cloud the preview still runs on the person's computer, started by the connector, and opens in their browser there; the specialist never opens its address from the cloud machine | The cloud machine's `127.0.0.1` is not the computer, and nothing of the application is offered to the network |
+| In a task in the cloud the preview still runs on the person's computer, started by the connector, and opens in their browser there or in Claude's browser pane, which the guard lets through; the specialist never opens its address from the cloud machine | The cloud machine's `127.0.0.1` is not the computer, and nothing of the application is offered to the network |
 
 **What it does not stop.** While it runs, the application is a program of the person's:
 
@@ -308,9 +330,26 @@ Said plainly, so nobody relies on it for these:
   project's context and configuration ([architecture.md](architecture.md#hooks)) and git in a workspace
   ([hooks](hooks.md#git-from-the-sandbox-shell)), only best effort in the shell; everything else is governed by Cowork
   and its permissions. Where code may be written is followed by the specialist, not enforced.
-- **Anthropic's machine in a task in the cloud.** What Claude does there with its own tools is not checked; nothing
-  of the person's is there. The linked computer's tools are checked by name and by what their input shows: a tool the
-  guard does not know is refused, but one it knows could take input it does not read as a path (H29).
+- **Anthropic's machine in a task in the cloud.** Claude's own tools there pass the same checks as anywhere, but no
+  workspace is registered there, so only what is refused everywhere applies; nothing of the person's is there, and
+  nothing written there reaches the computer.
+- **The list of the linked computer's tools.** It comes from Claude Desktop's app bundle and logs and community
+  reports, not documentation (H29). A tool renamed or added is denied until it is listed, so the risk is a refusal,
+  not a way in; but a tool on the list whose behaviour changed would pass until the list is checked again.
+- **What the link lets Claude read.** `device_list_dir` and `device_stage_files` read on the computer, within what the
+  link reaches, and the copy goes to the cloud machine. Reads are not ruled here; what the person connects to the link
+  is theirs to choose.
+- **Sessions where hooks do not run.** A community report says plugin hooks do not run in some interactive sessions
+  of the Windows app's "legacy mode" (H35). There the link's other tools are not refused by the guard; the
+  workspace tools' checks and the save's still hold, as they run in the connector.
+- **Other local servers in a task in the cloud.** The link relays them under the same prefix, and the guard cannot
+  tell what they do on the computer: they are denied there, a project plugin's included, until eunomai-business knows
+  them. An organization that needs one in such a task needs a new decision.
+- **Every chat, not only the plugin's.** Hooks run in every chat of the unified experience: for people who have the
+  plugin, the linked computer's shell, its writes and computer use are unavailable in all their chats, and the
+  organization's `Bash` rules reach Claude's own shell in every chat's cloud machine.
+- **What the workspace tools write.** Anything but the protected files: a script the browser or an interpreter runs
+  (`.js`, `.py`) is written like any source, as below.
 - **Script sources Windows can run.** A `.js` file opens in Windows Script Host on a double click, and a `.py`
   file in Python where the launcher is installed; web applications need them, so they are not refused. Disable
   Windows Script Host on business users' computers (a standard hardening policy), and keep application control

@@ -124,25 +124,37 @@ pull request, check the files, the accents and the author, and merge it.
    answer, and a new task must find it and stop it. Leave one to reach 60 minutes with Claude Desktop closed. With IT's
    agreement, try it under the organization's application control.
 
-## 10 · A chat in the cloud with the computer linked (H27–H31)
+## 10 · A chat in the cloud with the computer linked (H27–H35)
 
 On a Team or Enterprise organization with the unified Claude experience, *Computer access* on, and the build with
-diagnostics from step 4 uploaded in your own account (*Customize → Plugins → Upload plugin*).
+diagnostics from step 4 uploaded in your own account (*Customize → Plugins → Upload plugin*). Have a test workspace
+cloned (step 7) and `app_preview` on in the build.
 
-1. Open Claude Desktop and keep it open. Start a new chat in «Claude» and link this computer to it with
-   **+ > Devices**.
-2. Ask: *"validate the setup"*. The `validate-setup` skill lists the tools it has, by their exact names (H27), shows
-   the hook log from the cloud machine with how the session started and the input fields of the linked computer's
-   tools (H28, H29), and tries a write to a workspace's `AGENTS.md` through the linked computer's shell: it must be
-   denied, with the plugin's reason as the message you see, not a warning of uv's (H28). Signing in from this chat
-   opens the browser on the computer (H30).
-3. Ask the specialist to show an application of a test workspace (with `app_preview` on): it must open in the
-   computer's browser, and in Claude's own browser if you ask; note any attempt to open the address from the cloud
-   (H30).
-4. Close Claude Desktop completely (also from the icon next to the clock), and from the web or the phone ask the same
-   chat for the workspace's status: note what the tools do and what the specialist asks you (H31). Open Claude
+1. **Link the computer.** Open Claude Desktop and keep it open. Start a new chat in «Claude» and link this computer
+   to it: press **+**, then **Devices**, and choose the computer.
+2. **Validate the setup.** Ask: *"validate the setup"*. Check in its table:
+
+   | What you see | Check |
+   |---|---|
+   | The exact names of the connector's tools and of the linked computer's tools, prefix included | H27, H29 |
+   | The hook log from the cloud machine: how the session started, the Python the hooks ran on, nothing downloaded | H28, H34 |
+   | A file written, read, edited and removed in the workspace with the workspace tools; `AGENTS.md`, `start.bat` and `../outside.md` refused by the connector | H32 |
+   | `device_bash` and `device_request_folder_access` denied, with the plugin's reason as the message you see (not a warning of uv's), naming the connector's tools; `get_device_info`, `list_devices` and `device_list_dir` run | H28, H33 |
+   | Signing in from this chat opens the browser on the computer and finishes | H30 |
+
+3. **Check on the computer.** While the skill runs step 9, open the workspace's folder in File Explorer: the file
+   `validation\cloud.md` appears with its accents, changes, and is gone at the end (H32).
+4. **Ask the specialist to show the application** of the test workspace: it must open in the computer's browser, and
+   in Claude's browser pane if you ask; note any attempt to open the address from the cloud machine (H30).
+5. **Ask the specialist for a small change** (a text on a page): note which tools it used. Only the workspace tools
+   may have changed the workspace; none of the linked computer's own tools (H32, H33).
+6. **Close Claude Desktop completely** (also from the icon next to the clock), and from the web or the phone ask the
+   same chat for the workspace's status: note what the tools do and what the specialist tells you (H31). Open Claude
    Desktop again, link the computer, and ask again.
-5. Write down the exact tool names and the input fields seen in the log: the guard relies on them (H29).
+7. **Where hooks may not run (H35).** If the Windows app offers its "legacy mode", start an interactive session there
+   with the plugin and ask Claude to write `AGENTS.md` in the workspace with the workspace tools, then with its own
+   file tools: the connector must refuse the first; note whether a hook stopped the second (`diag_hook_log`).
+8. Write down the exact tool names and the input fields seen in the log: the guard's list relies on them (H29).
 
 ## 11 · Write down the results
 
@@ -155,7 +167,9 @@ versions and the date.
 |---|---|---|
 | The `eunomai-business` tools do not exist in the task | The connector did not start; in a chat in the cloud, also Claude Desktop closed or the computer not linked | Desktop logs in `%LOCALAPPDATA%\Claude\Logs` (search `eunomai-business` and `localMcpBridge`); note the error as a result |
 | A denial shows a warning of uv's instead of the plugin's reason | A build from before 0.4.0 (no `uv -q`) | Build again from 0.4.0 or later |
-| Log says `uv` not found | Desktop started before `uv` was installed, or does not read the user `PATH` | Quit and reopen Desktop; if it persists, set `uv` to the full path of `uv.exe` in `config.local.json`, rebuild, upload again |
+| Every message in a chat in the cloud is blocked with an error of uv's about downloading Python | A build whose hooks ask for one Python version, which the cloud machine cannot download | Build again from 0.4.0 or later (hooks on any Python 3.10 or later) |
+| A tool of the linked computer is denied and the reason calls it unknown | Claude Desktop added or renamed a tool | Note its exact name and fields (H29); it stays denied until IT adds it to the guard's list, if it only reads |
+| Log says `uv` not found | Desktop started before `uv` was installed, or does not read the user `PATH` | Quit and reopen Desktop; if it persists, put uv's folder on the **system** `PATH` ([installing uv](../configuration.md#installing-uv-in-an-organization)): `uv` in the build is a command name, never a path, since the hooks also run in the cloud machine |
 | `diag_reach` fails only with `bundled_store` | Expected with an internal CA | Pass: the OS store is what counts |
 | Sign-in never leaves `waiting` | The browser did not open, or the redirect URI differs | Open the `url` the tool returned by hand; check the redirect URI registered on the server |
 | `AADSTS50011` | Redirect URI not registered in Entra | Add `http://localhost` under *Mobile and desktop applications* |

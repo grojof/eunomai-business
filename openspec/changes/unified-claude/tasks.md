@@ -1,35 +1,41 @@
 # Tasks
 
-## 1. Guard and hooks
+## 1. Connector
 
-- [x] 1.1 Guard: no prompt or session blocked; in the cloud Claude's own tools pass, the linked computer's tools are
-  checked (file guard, git, `.git`, the workspaces folder, deny rules); unknown device tools denied; the linked-task
-  line for sessions that use the plugin. Tests: `connector/tests/test_guard.py`
-- [x] 1.2 Matchers for `^mcp__remote-devices__device_` and the connector's tools as relayed. Tests: `test_guard.py`
-  (matchers), `test_build.py`
-- [x] 1.3 `uv -q` in the hook and connector commands and in `start.py`; hooks from the source in the cloud. Tests:
-  `test_build.py`, `test_start.py`
-- [x] 1.4 Build passes `--workspaces-folder` and checks `workspaces_root` ends in a folder name. Tests: `test_build.py`
-- [x] 1.5 Project-plugin template: no cloud refusal; `-q`. Tests: `templates/project-plugin/server/tests/`
+- [ ] 1.1 Workspace tools `workspace_files`, `workspace_read`, `workspace_write`, `workspace_edit`,
+  `workspace_delete`, `workspace_move`: by workspace name; paths inside the workspace with links resolved; protected
+  files and executables refused; size limits. Tests: the connector's suite
 
-## 2. Diagnostics
+## 2. Guard and hooks
 
-- [x] 2.1 Hook log and SessionStart line with the session's kind and where the log is. Tests: `test_hook.py`
-- [x] 2.2 `diag_environment`: parent program, start folder, data folder, cloud variables. Tests: `test_server.py`
+- [ ] 2.1 Decide by tool name: of what the linked computer relays only the exact list passes; denials say what to use
+  instead; Claude's own tools keep the local checks everywhere; unreadable input refused; prompts and sessions never
+  blocked. Tests: `connector/tests/test_guard.py`
+- [ ] 2.2 Matchers for everything the link relays or turns on, anchored. Tests: `test_guard.py`, `test_build.py`
+- [x] 2.3 Hooks on any Python 3.10 or later, never a download; `uv -q`. Tests: `test_build.py`, `test_start.py`
+- [ ] 2.4 Build: `uv` a command name, never a path. Tests: `test_build.py`
+- [ ] 2.5 Project-plugin template as the base's hooks. Tests: `templates/project-plugin/server/tests/`
 
-## 3. Skills
+## 3. Diagnostics
 
-- [x] 3.1 Specialist and validation skills: «Claude» with the computer linked; no fixed prefix; no workspace work in
-  the cloud machine; preview on the computer. Tests: `test_skill.py`, `test_build.py`
+- [x] 3.1 Hook log and SessionStart line with the session's kind and where the log is. Tests: `test_hook.py`
+- [x] 3.2 `diag_environment`: parent program, start folder, data folder, cloud variables. Tests: `test_server.py`
 
-## 4. Docs and release
+## 4. Skills
 
-- [x] 4.1 Decision 20; AGENTS.md; architecture, hooks, barriers, configuration, IT guide, compliance; sources;
-  hypotheses H27–H31 and H16; run-the-validation. Tests: the docs check, `test_skill.py`
-- [x] 4.2 CHANGELOG 0.4.0; version in pyproject, lock and SBOM
-- [x] 4.3 `python tools/test.py`, `python tools/build.py` on the example configuration, docs check
+- [x] 4.1 Specialist: connector checked first; linking guided step by step; a workspace's files only with the
+  workspace tools; never the linked computer's own tools; no fixed prefix; preview on the computer. Validation skills:
+  the workspace tools and the link's tools. Tests: `connector/tests/test_skill.py`
+
+## 5. Docs and release
+
+- [x] 5.1 Decision 20; AGENTS.md; architecture, hooks, barriers, configuration, IT guide, compliance, README; sources;
+  hypotheses H27–H35 and H16; run-the-validation. Tests: the docs check, `test_skill.py`
+- [x] 5.2 CHANGELOG 0.4.0
+- [ ] 5.3 `python tools/test.py`, `python tools/build.py` on the example configuration, docs check, `openspec validate
+  unified-claude`
 
 ## Workflow follow-up
 
-- Run the validation (H27–H31) with a diagnostics build in a «Claude» chat on Team, then record the results.
+- Run the validation (H27–H35) with a diagnostics build in a «Claude» chat on Team, then record the results.
 - Archive this change when merged.

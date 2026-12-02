@@ -69,6 +69,17 @@ The applications themselves never sign people in: their identity proxy does (ste
    it at once, started by `uv` from a hook or from Claude Desktop. Behaviour-based protection can flag that as
    suspicious. Where it does, an exclusion for that folder and uv's cache, or a rule for uv's own signed executable,
    is that team's decision; the folder holds only the locked packages the audit allows.
+6. **For the unified Claude experience** (Team, on by default since 2026-12-01), an Owner checks once:
+
+   | Setting | Why |
+   |---|---|
+   | *Computer access* on | When off, tasks in the cloud cannot use a person's linked computer, and the connector, the workspaces and the preview are there |
+   | Trusted devices, if the organization limits them, include the people's computers | A computer that cannot be linked cannot be reached |
+   | People told to keep Claude Desktop open and to link the computer with **+ > Devices** | The connector starts with Claude Desktop; with it closed a task cannot reach the computer |
+   | `uv` in the configuration is a command name on the system `PATH`, never a Windows path | The hooks also run in Anthropic's cloud machine, on the uv Anthropic puts there; a path of the computer does not exist there, and the build refuses one |
+
+   Nothing else changes: the linked computer's own shell and file tools are denied by the guard, so a workspace
+   changes only through the connector ([decision 20](decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)).
 
 ## 5. The organization's template
 

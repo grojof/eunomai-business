@@ -58,46 +58,56 @@ flowchart LR
 
 ### A task in the cloud
 
-In the unified Claude experience the task runs in Anthropic's cloud, and Claude Desktop, open on the computer, links
-it to the computer ([decision 20](decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)).
-Claude Desktop starts the connector on the computer, as before, and relays its tools to the task; the linked
-computer's own tools reach the workspace folder. Claude's own shell and files are the cloud machine's: nothing there
-is the person's.
+In the unified Claude experience the brain is in the cloud and the hands are on the computer: the task runs in a
+machine in Anthropic's cloud, and touches the person's computer only through the connector, which Claude Desktop, open
+on the computer, starts there and relays to the task through the linked computer
+([decision 20](decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)). Claude's own shell
+and files are the cloud machine's: nothing there is the person's, and nothing written there reaches the computer.
 
 ```mermaid
 flowchart LR
     user([Business user])
-    subgraph cloud["Anthropic's cloud"]
+    subgraph cloud["Anthropic's cloud: the brain"]
         claude["Claude<br/>its own shell and files"]
-        guard["Guard hook"]
+        guard["Guard hook<br/>by tool name"]
     end
-    subgraph computer["User's computer"]
+    subgraph computer["User's computer: the hands"]
         desktop["Claude Desktop<br/>open, computer linked"]
+        connector["Local connector<br/>workspace tools, versions,<br/>preview, sign-in"]
         workspace[("Workspace folder")]
-        connector["Local connector"]
         browser["Browser"]
+        shell["The computer's shell<br/>and file tools"]
     end
     git["Git server"]
 
     user --> claude
-    claude -- "linked computer's tools" --> guard
-    guard -- "checked" --> desktop
-    claude -- "connector's tools, relayed" --> desktop
-    desktop -- "reads, writes" --> workspace
-    desktop -- "starts" --> connector
-    connector -- "saves, sends" --> workspace
-    connector -- "opens preview, sign-in" --> browser
+    claude -- "every tool of the link" --> guard
+    guard -- "connector's tools,<br/>browser pane, read-only" --> desktop
+    guard -. "denied" .-> shell
+    desktop -- "starts, relays" --> connector
+    connector -- "reads, writes, checks" --> workspace
+    connector -- "preview, sign-in" --> browser
     connector -- "HTTPS, user's token" --> git
 
     classDef action fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef safeguard fill:#dcfce7,stroke:#16a34a,color:#14532d
     classDef data fill:#fef3c7,stroke:#d97706,color:#78350f
     classDef external fill:#f3f4f6,stroke:#6b7280,color:#111827
+    classDef halt fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
     class claude,browser,desktop action
     class connector,guard safeguard
     class workspace data
     class git external
+    class shell halt
 ```
+
+| Tools the task has | Act on | The guard |
+|---|---|---|
+| The connector's, through the link (`workspace_*`, `version_*`, `app_*`, sign-in) | The computer, through the connector and its barriers | Pass, by their exact names |
+| The browser pane (`Claude_Browser__*`) | The computer's browser pane, to show a preview | Pass |
+| Tools that only read on the computer, or copy its files into the cloud machine (`get_device_info`, `device_list_dir`, `list_devices`, `device_stage_files`); Claude's own stores (artifacts, project memory) | Read on the computer; Anthropic's side | Pass, by their exact names |
+| The linked computer's shell, writes and permissions (`device_bash`, `device_commit_files`, `device_request_folder_access`, `device_request_delete_permission`), computer use (`computer_*`), other local servers, any unknown name | The computer, outside the connector | Denied, with a reason that names the connector's tools to use instead |
+| Claude's own (Write, Edit, Bash) | The cloud machine | Checked as everywhere: by name they are the tools that write on the computer in Cowork and Claude Code |
 
 ## How a version reaches a pull request
 
@@ -211,7 +221,7 @@ sequenceDiagram
 | `store` | Keeps sign-in records encrypted per user | The operating system (DPAPI on Windows, keyring elsewhere) |
 | `gitops` | Workspaces, versions, save points, sending, pull requests | Standard git over HTTPS (dulwich); pull requests and reviews through `hosting` |
 | `hosting` | The git hosting's own API: open and update a pull request, find a version's, read its reviews | One interface, one class per platform: Gitea; GitHub and GitLab refused until they have their class |
-| `server` | Exposes the tools to Claude (MCP over stdio): `sign_in_*`, `whoami`, `sign_out`, `workspace_*`, `version_*`, `specialist_settings`, `dependency_check`, `dependency_audit`, `app_preview`, `app_preview_stop`, `app_tests`, `project_request`, `project_request_done`, `project_request_withdraw`; `diag_*` only with diagnostics. Turns every stop into a plain message for the user and a report for IT | MCP |
+| `server` | Exposes the tools to Claude (MCP over stdio): `sign_in_*`, `whoami`, `sign_out`, `workspace_*` (the workspace's files included: `workspace_files`, `workspace_read`, `workspace_write`, `workspace_edit`, `workspace_delete`, `workspace_move`), `version_*`, `specialist_settings`, `dependency_check`, `dependency_audit`, `app_preview`, `app_preview_stop`, `app_tests`, `project_request`, `project_request_done`, `project_request_withdraw`; `diag_*` only with diagnostics. Turns every stop into a plain message for the user and a report for IT | MCP |
 | `preview` | `app_preview`, off by default: the saved version in a temporary folder, audited, run through uv on 127.0.0.1, found again by any connector, with its whole process tree stopped on request and after 60 minutes ([barriers](barriers.md#the-preview-on-the-persons-computer)) | uv; a job object on Windows, a process group elsewhere |
 | `project_tests` | `app_tests`, off by default: the project's tests on the person's computer through the preview's watcher, gate and environment, the whole suite or only some test files where the project declares `some`; counts and at most ten failures back, the output kept for IT | As `preview` |
 | `watcher` | What owns a preview: a detached process with the standard library alone, which starts its steps, holds its tree, enforces the limit and cleans up | A job object on Windows |
@@ -235,13 +245,15 @@ sequenceDiagram
   that folder for the processes it starts unless it already exists ([where](data-on-computers.md)).
 - **A task in the cloud reaches the computer through Claude Desktop.** In the unified experience every task runs in
   Anthropic's cloud; the cloud machine cannot reach private addresses, so the internal git servers, the workspaces
-  and the preview are reached only through the connector and the linked computer, with Claude Desktop open
-  ([sources](sources.md#the-unified-claude-experience)). The guard knows such a task from `CLAUDE_CODE_REMOTE` or
-  `CLAUDE_CODE_REMOTE_SESSION_ID`, and there checks only what reaches the computer (H27–H29 in
-  [validation](validation/hypotheses.md)).
+  and the preview are reached only through the connector, relayed by the linked computer, with Claude Desktop open
+  ([sources](sources.md#the-unified-claude-experience)). Such a task has no folder of the workspace: the workspace
+  tools name it in each call (H27, H32 in [validation](validation/hypotheses.md)).
 - **No fixed tool names.** On the computer the connector's tools are `mcp__plugin_<plugin>_<plugin>__<tool>`;
-  relayed to a task in the cloud they were seen as `mcp__remote-devices__<server>__<tool>`. The hooks match every
-  form, anchored, and the skills use the names a task lists.
+  relayed to a task in the cloud they were seen as `mcp__remote-devices__<server>__<tool>`. The guard matches every
+  form, anchored, and lets through, of what the link relays, only the exact names it knows; the skills use the names a
+  task lists.
+- **Decided by name.** A hook receives the tool's name in every case; a variable such as `CLAUDE_CODE_REMOTE` says
+  where the hook runs, not what the tool touches. The guard decides by the name alone.
 - **Full paths.** Claude Desktop starts local servers in a fixed folder (the system folder under a Windows-package
   install): the connector's command is `uv`, found on the `PATH` IT set or at the absolute path the build was given;
   its arguments are absolute (`${CLAUDE_PLUGIN_ROOT}`); uv reads no project or configuration from the folder it
@@ -264,10 +276,10 @@ person proposes a version. The token check and the sign-in rows above are the ot
 
 ## Hooks
 
-Hooks run on the user's computer, not in Cowork's sandbox: through Git Bash if installed, PowerShell otherwise.
-In a task in the cloud they run in Anthropic's machine, where they start from the connector's source with the
-standard library and make no environment. Every command runs uv quiet (`-q`), so nothing of uv's comes before a
-hook's reason.
+Hooks run on the user's computer in Cowork, not in its sandbox: through Git Bash if installed, PowerShell otherwise.
+In a task in the cloud they run in Anthropic's machine, with uv there and any Python 3.10 or later it finds, never a
+download: they use the standard library only and make no environment. Every command runs uv quiet (`-q`), so nothing
+of uv's comes before a hook's reason ([hooks and rules](hooks.md#what-ships)).
 
 **Built: file guard** (`eunomai-business-guard`, in every build). A PreToolUse hook on the file tools (`Write`,
 `Edit`, `MultiEdit`, `NotebookEdit`) and the shell (`Bash`, `mcp__workspace__bash`) that denies, with a reason
@@ -294,13 +306,19 @@ is allowed); and the tree actually committed is checked again, so a file written
 point. A prototype page is saved only with a Content-Security-Policy that loads nothing from other sites. The hook
 keeps dangerous files off the computer; the save keeps them out of the repository.
 
-**In a task in the cloud** the guard never blocks a prompt or a session; it lets Claude's own tools through, since
-they act on the cloud machine, and checks the linked computer's tools (`mcp__remote-devices__device_*`) as above:
-`device_bash` as the shell, the tools that write files by every path in their input (whatever the field is called;
-what a file holds is not a path), a folder's access by its path. A path is a workspace's when it holds the workspaces
-folder's name and one folder more, since the register is on the computer; the build passes that name. The
-workspaces folder and a workspace's own folder are made, moved and removed only by the connector. A tool of the
-computer the guard does not know is refused. A session that uses the plugin is told, each turn, how to work there.
+**What the link relays** (`mcp__remote-devices__…`) is decided by an exact list of names: the connector's own tools
+under the plugin's name, the browser pane (`Claude_Browser__*`), tools that only read on the computer or copy its
+files into the cloud machine, and Claude's own stores ([the list](hooks.md#what-the-linked-computer-relays)).
+Everything else is denied with a reason that names the connector's tools to use instead: the linked computer's shell,
+the tool that writes to its disk, the requests for wider permissions, computer use, a name under the plugin's that is
+not one of the connector's tools, and other local servers the link relays. A workspace's files change through the connector's workspace tools, whose checks run on the
+computer itself, where the disk and the register of workspaces are, and hold whether or not a hook ran
+([barriers](barriers.md#a-workspaces-files-through-the-connector)).
+
+**Claude's own tools** are checked wherever the task runs, by the rules above. In a task in the cloud they act on the
+cloud machine, where no workspace is registered, so only what is refused everywhere applies there: an executable, a
+`Bash` rule. A path is followed through links before it is judged, and an input the guard cannot read (no path, a
+command longer than 100,000 characters) is refused, never skipped.
 
 **Built: measurement hooks** (diagnostics only): they log each tool call and deny two guard-test markers (H9).
 

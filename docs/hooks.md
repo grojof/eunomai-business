@@ -21,14 +21,53 @@ to Anthropic's own `permissions.deny` with little change if that ever reaches ev
 | Hook | When | What it does | If it cannot run |
 |---|---|---|---|
 | Guard, `SessionStart` | A task starts | Nothing; it never blocks a session | Nothing happens |
-| Guard, `UserPromptSubmit` | Each message | Never blocks it. Only in a session that uses this plugin (its specialist or its tools appear in the session, by any of their names): on the computer, tells Claude in that turn that a notice of its tools being unavailable is the connector starting again, and that searching for them by name waits for them ([sources](sources.md#platform-issues-to-watch)); in a task in the cloud, that the connector is on the person's computer, that Claude's own shell and files are the cloud machine's, and how the person links the computer when the tools are missing | Nothing happens |
-| Guard, `PreToolUse` | Each write, shell command and connector call; in a task in the cloud, each call of the linked computer's tools | On the computer: [git in a workspace](#git-from-the-sandbox-shell) and the [file guard](barriers.md#between-claudes-sandbox-and-the-computer), then the organization's rules. In the cloud: Claude's own tools and the connector's pass, since they act on Anthropic's machine or through the connector; the linked computer's tools get the same checks, and one the guard does not know is refused ([architecture](architecture.md#hooks)) | The call is blocked (`onFailure: "block"`) |
-| A project plugin's hook, `PreToolUse` | Each write and shell command | The project's rules, in its own workspaces only; in a task in the cloud nothing, since only the computer knows where those are | The call is blocked |
+| Guard, `UserPromptSubmit` | Each message | Never blocks it. Only in a session that uses this plugin (its specialist or its tools appear in the session, by any of their names), a line for that turn: on the computer, that a notice of its tools being unavailable is the connector starting again, and that searching for them by name waits for them ([sources](sources.md#platform-issues-to-watch)); where `CLAUDE_CODE_REMOTE` says the hook runs in the cloud, that the connector is on the person's computer, that a workspace changes only through the workspace tools, that Claude's own shell and files are the cloud machine's, and how the person links the computer when the tools are missing. The variable chooses the line, never a decision | Nothing happens |
+| Guard, `PreToolUse` | Each write, shell command and connector call, and every tool the linked computer relays | By the tool's name, wherever the hook runs. What the link relays: [an exact list](#what-the-linked-computer-relays). Claude's own file tools and shells: [git in a workspace](#git-from-the-sandbox-shell) and the [file guard](barriers.md#between-claudes-sandbox-and-the-computer), then the organization's rules. The connector's tools on the computer: let through, as the connector checks its own calls ([architecture](architecture.md#hooks)) | The call is blocked (`onFailure: "block"`) |
+| A project plugin's hook, `PreToolUse` | Each write and shell command | The project's rules, in its own workspaces only, wherever it runs; in the cloud machine no workspace is registered, so it denies nothing there | The call is blocked |
 
-The guard's matcher, anchored: the file tools and the shells, `^mcp__(remote-devices__)?(plugin_<plugin>_)?<plugin>__`
-(the connector's tools on the computer and as a linked computer relays them), and `^mcp__remote-devices__device_`
-(the linked computer's own tools). Every hook command runs uv quiet (`-q`): Claude Desktop shows what is on a hook's
-standard error when it stops something, and a warning of uv's there hid the guard's reason in a task in the cloud.
+The guard's matcher, anchored: the file tools and the shells (`^(Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__workspace__bash)$`),
+the connector's tools on the computer (`^mcp__(plugin_<plugin>_)?<plugin>__`), and everything the linked computer
+relays or turns on (`mcp__remote-devices__`, `enable__mcp__remote-devices__`, `mcp__claude-device__`).
+
+| How the hooks start | Why |
+|---|---|
+| `uv -q run --no-project --no-config --system-certs --python-preference managed --python ">=3.10"` with the connector's `start.py`, the guard with the standard library only | The hooks run in the cloud machine of every task of the unified experience too, and uv there could not download a Python: uv exited 2 and every message was blocked. Any Python 3.10 or later is enough, uv's own if it has one; nothing is downloaded, nothing installed |
+| uv quiet (`-q`) | Claude Desktop shows what is on a hook's standard error when it stops something, and a warning of uv's there hid the guard's reason |
+| `uv` as a command name, never a path | A path of the computer does not exist in the cloud machine, and the tool-call hook, which blocks when it cannot run, would stop Claude's own tools in every chat. The build refuses a path ([configuration](configuration.md#installing-uv-in-an-organization)) |
+| `onFailure: "block"` on tool calls, `"continue"` on prompts and sessions | A guard that cannot run never lets a write through, and never stops a conversation |
+
+## What the linked computer relays
+
+In a task in the cloud the linked computer relays tools under `mcp__remote-devices__`: the connector's
+(`mcp__remote-devices__plugin_<plugin>_<plugin>__<tool>`), the browser pane, Claude's own stores, other local servers,
+and tools of its own that act on the computer without the connector. Before the computer is linked, community reports
+show them as `mcp__claude-device__lcl-*`, and a meta-tool `enable__mcp__remote-devices__<name>` turns a group on
+([decision 20](decisions.md#20--a-task-in-the-cloud-reaches-the-computer-through-claude-desktop)). The guard lets
+through only this list, by exact name:
+
+| Name, after `mcp__remote-devices__` | Decision | What it does, and why |
+|---|---|---|
+| `plugin_<plugin>_<plugin>__<tool>` or `<plugin>__<tool>`, with `<tool>` one of the connector's tools | Allowed | The connector, which checks its own calls on the computer |
+| The same names with any other `<tool>` | Denied | A name under the plugin's is not proof of being the connector |
+| `Claude_Browser__*`, and `enable__mcp__remote-devices__Claude_Browser` | Allowed | The browser pane, to show a preview |
+| `get_device_info`, `device_list_dir`, `list_devices` | Allowed | They only say what the computer is and what a folder holds |
+| `device_stage_files` | Allowed | It copies files of the computer into the task's cloud machine: it reads there, and writes nothing on the computer |
+| `list_artifacts`, `list_legacy_live_artifacts`, `create_artifact`, `update_artifact`, `project_memory_read`, `project_memory_write` | Allowed | Claude's own stores, not the computer |
+| `device_bash` | Denied | It runs `bash -c` in a Linux machine on the person's computer, with the folders the link connected mounted in it, writable; nothing of the connector's barriers holds there |
+| `device_commit_files` | Denied | It writes files to the computer's disk |
+| `device_request_folder_access`, `device_request_delete_permission` | Denied | They widen what the link may touch |
+| `computer_*`, and `enable__mcp__remote-devices__computer` | Denied | Computer use: it acts on the screen as the person |
+| Any other name under `mcp__remote-devices__`, `enable__mcp__remote-devices__` or `mcp__claude-device__`, other plugins' local servers included | Denied | Unknown: it may act on the computer |
+
+Every denial says what to use instead: the workspace tools for a workspace's files, the version tools to save and
+send, `app_preview` and `app_tests`. The connector's tools are one list, kept equal to the server's by a test. The
+other names and what they do were observed in Claude Desktop 18.19841.1's app bundle and logs and in community
+reports, not documented ([sources](sources.md#measured-on-real-installations), H29): a new name is denied until it is
+added here.
+
+**The hooks are the second line.** A community report says plugin hooks do not run in some interactive sessions of
+the Windows desktop app's "legacy mode" (H35). The connector's own checks in the workspace tools hold whether or not
+a hook ran; the guard adds the refusal of the link's other tools where hooks run.
 
 ## Git from the sandbox shell
 
@@ -157,6 +196,15 @@ it.
 - **No scripts of IT's own, no prompt or agent hooks.** Each script brings its interpreter, paths and shell
   differences between Windows and the cloud; prompt and agent hooks are not deterministic. If a need does not fit a
   rule, it is a change to the guard, reviewed and tested like any other.
-- **In a task in the cloud**, the rules reach the linked computer's tools, read as the guard knows them today from
-  logs and community reports (H29), not Claude's own tools, which act on Anthropic's machine. A project plugin's
-  rules do not reach the linked computer's tools.
+- **In a task in the cloud** the rules reach Claude's own tools, which act on the cloud machine, where no workspace
+  is registered: only `Bash` rules and what is refused everywhere apply there. The linked computer's shell and file
+  tools are denied before any rule is read. The connector's workspace tools are not ruled by the hook: the connector
+  checks them on the computer ([barriers](barriers.md#a-workspaces-files-through-the-connector)).
+- **Input it cannot read is refused.** An input that is not an object, a write without one readable path (missing,
+  empty, over 4,096 characters, or with a line break or NUL), or a command with a NUL or longer than 100,000
+  characters, is denied with a reason that says how to call it, never let through unread.
+- **Every chat.** Hooks run in every chat of the unified experience, so the organization's `Bash` rules reach Claude's
+  own shell in every chat's cloud machine, and the linked computer's shell and writes are unavailable in every chat of
+  the people who have the plugin.
+- **A project plugin's local server** is relayed under `mcp__remote-devices__` in a task in the cloud, and refused
+  there like any other name the list does not hold.
