@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "{{UV_COMMAND}} -q run --no-project --no-config --system-certs --managed-python --python {{PYTHON}} \"{{CONNECTOR}}/start.py\" {{PLUGIN}} eunomai-business-guard --plugin {{PLUGIN}} --workspaces-folder \"{{WORKSPACES_FOLDER}}\" --policy \"${CLAUDE_PLUGIN_ROOT}/policy.json\"",
+            "command": "{{UV_COMMAND}} -q run --no-project --no-config --system-certs --python-preference managed --python \">=3.10\" \"{{CONNECTOR}}/start.py\" {{PLUGIN}} eunomai-business-guard --plugin {{PLUGIN}} --workspaces-folder \"{{WORKSPACES_FOLDER}}\" --policy \"${CLAUDE_PLUGIN_ROOT}/policy.json\"",
             "timeout": 60,
             "onFailure": "continue"
           }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "{{UV_COMMAND}} -q run --no-project --no-config --system-certs --managed-python --python {{PYTHON}} \"{{CONNECTOR}}/start.py\" {{PLUGIN}} eunomai-business-guard --plugin {{PLUGIN}} --workspaces-folder \"{{WORKSPACES_FOLDER}}\" --policy \"${CLAUDE_PLUGIN_ROOT}/policy.json\"",
+            "command": "{{UV_COMMAND}} -q run --no-project --no-config --system-certs --python-preference managed --python \">=3.10\" \"{{CONNECTOR}}/start.py\" {{PLUGIN}} eunomai-business-guard --plugin {{PLUGIN}} --workspaces-folder \"{{WORKSPACES_FOLDER}}\" --policy \"${CLAUDE_PLUGIN_ROOT}/policy.json\"",
             "timeout": 60,
             "onFailure": "continue"
           }
@@ -30,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "{{UV_COMMAND}} -q run --no-project --no-config --system-certs --managed-python --python {{PYTHON}} \"{{CONNECTOR}}/start.py\" {{PLUGIN}} eunomai-business-guard --plugin {{PLUGIN}} --workspaces-folder \"{{WORKSPACES_FOLDER}}\" --policy \"${CLAUDE_PLUGIN_ROOT}/policy.json\"",
+            "command": "{{UV_COMMAND}} -q run --no-project --no-config --system-certs --python-preference managed --python \">=3.10\" \"{{CONNECTOR}}/start.py\" {{PLUGIN}} eunomai-business-guard --plugin {{PLUGIN}} --workspaces-folder \"{{WORKSPACES_FOLDER}}\" --policy \"${CLAUDE_PLUGIN_ROOT}/policy.json\"",
             "timeout": 60,
             "onFailure": "block"
           }

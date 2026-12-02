@@ -50,7 +50,10 @@ def test_without_diagnostics_only_the_guard_and_no_validation_skills(tmp_path):
     python = (ROOT / "connector" / ".python-version").read_text(encoding="utf-8").split()[0]
     assert args[args.index("--python") + 1] == python  # one place for the connector's Python (decision 17)
     commands = [h["command"] for e in hooks.values() for h in e[0]["hooks"]]
-    assert all(f"--managed-python --python {python} " in command for command in commands)
+    # The hooks need only the standard library: any Python 3.10 or later, uv's own first, never a download. In a task in
+    # the cloud the VM cannot download uv's Python, and uv's error (exit 2) would block every message.
+    assert all('--python-preference managed --python ">=3.10" ' in command for command in commands)
+    assert not any("--managed-python" in command for command in commands)
     assert all(command.startswith("uv -q run --no-project ") for command in commands)
     assert args[-3:] == ["${CLAUDE_PLUGIN_ROOT}/connector/start.py", "eunomai-business", "eunomai-business"]
     assert "connector/start.py" in names and "connector/.python-version" in names
@@ -184,10 +187,12 @@ def test_every_command_takes_the_connectors_python_from_one_place(tmp_path, monk
     monkeypatch.setattr(build, "connector_python", lambda: "3.99")
     build.build(dict(copy.deepcopy(EXAMPLE), diagnostics=True), tmp_path)
     plugin = tmp_path / "eunomai-business"
-    commands = [json.dumps(json.loads((plugin / ".mcp.json").read_text(encoding="utf-8")))]
-    commands.append((plugin / "hooks" / "hooks.json").read_text(encoding="utf-8"))  # diagnostics' hooks merged in
-    assert all('"--python", "3.99"' in text or "--python 3.99 " in text for text in commands)
-    assert not re.search(r"--python\"?,? \"?3\.(?!99)", "".join(commands))
+    connector = json.dumps(json.loads((plugin / ".mcp.json").read_text(encoding="utf-8")))
+    hooks = (plugin / "hooks" / "hooks.json").read_text(encoding="utf-8")  # diagnostics' hooks merged in
+    assert '"--python", "3.99"' in connector and not re.search(r'"--python", "3\.(?!99)', connector)
+    # The hooks run the standard library only, with any Python 3.10 or later: never the connector's pinned one, which a
+    # task in the cloud would have to download (decision 20).
+    assert "3.99" not in hooks and hooks.count('--python-preference managed --python \\">=3.10\\"') == 5
 
 
 def test_a_python_version_file_that_is_not_one_version_stops_the_build(tmp_path, monkeypatch):

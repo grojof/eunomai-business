@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "{{UV_COMMAND}} -q run --no-project --no-config --managed-python --python {{PYTHON}} \"${CLAUDE_PLUGIN_ROOT}/server/hook.py\" --config \"${CLAUDE_PLUGIN_ROOT}/project.json\"",
+            "command": "{{UV_COMMAND}} -q run --no-project --no-config --python-preference managed --python \">=3.10\" \"${CLAUDE_PLUGIN_ROOT}/server/hook.py\" --config \"${CLAUDE_PLUGIN_ROOT}/project.json\"",
             "timeout": 60,
             "onFailure": "block"
           }

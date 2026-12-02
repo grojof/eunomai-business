@@ -65,7 +65,8 @@ def test_the_plugin_depends_on_eunomai_business_and_carries_no_tests(tmp_path):
         command = hooks["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         assert command.startswith('"C:/Program Files/uv/uv.exe" -q run --no-project ') and "server/hook.py" in command
         python = (HERE / "server" / ".python-version").read_text(encoding="utf-8").strip()
-        assert f"--managed-python --python {python} " in command  # one place for the server's Python
+        # the hook uses the standard library only: any Python 3.10 or later, never a download in a task in the cloud
+        assert '--python-preference managed --python ">=3.10" ' in command and "--managed-python" not in command
         servers = json.loads(built.read(".mcp.json"))["mcpServers"]
         arguments = servers["example-project"]["args"]
         assert arguments[arguments.index("--python") + 1] == python
